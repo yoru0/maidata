@@ -22,6 +22,7 @@ from pathlib import Path
 
 DATA_URL = "https://dp4p6x0xfi5o9.cloudfront.net/maimai/data.json"
 REPO_ROOT = Path(__file__).parent
+CHARTS_ROOT = REPO_ROOT / "charts"
 
 CONSTANT_PREFIX_RE = re.compile(r"^\[[\d./+]+\]\s*")
 VERSION_FOLDER_RE = re.compile(r"^\d+\.\s+(.+)$")
