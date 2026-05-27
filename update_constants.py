@@ -74,7 +74,7 @@ def parse_file(path):
 
 def discover_version_folders():
     """Yield (version_name, folder_path) for each `NN. <version>` folder."""
-    for folder in sorted(REPO_ROOT.iterdir()):
+    for folder in sorted(CHARTS_ROOT.iterdir()):
         if not folder.is_dir():
             continue
         m = VERSION_FOLDER_RE.match(folder.name)
