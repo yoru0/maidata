@@ -11,13 +11,15 @@ type Model struct {
 
 func InitialModel() Model {
 	items := []list.Item{
-		item{title: "Filter songs", description: "delete folder by min lv"},
-		item{title: "Strip diff slots", description: "drop slot below lv"},
-		item{title: "Remove demo seek", description: ""},
-		item{title: "Add constants", description: "from zetaraku"},
-		item{title: "Unzip folder", description: "unzip .adx files"},
-		item{title: "Convert to .adx", description: "convert folder to .adx"},
+		item{title: "Download and extract maidata", description: "download and extract maidata from google drive"},
+		item{title: "Clean maidata", description: "remove low level songs, .mp4 files, demo seek, diff slots, and add constants"},
+		item{title: "Download maidata", description: "download maidata from google drive"},
+		item{title: "Extract maidata", description: "extract maidata from zip"},
+		item{title: "Filter folder", description: "delete folder by min lv"},
 		item{title: "Delete .mp4", description: "delete .mp4 files in folder"},
+		item{title: "Remove demo seek", description: ""},
+		item{title: "Strip diff slots", description: "drop slot below lv"},
+		item{title: "Add constants", description: "from zetaraku"},
 		item{title: "Validate maidata", description: ""},
 		item{title: "Browse / list", description: ""},
 	}

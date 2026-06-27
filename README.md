@@ -31,6 +31,7 @@ The TUI is a menu of batch operations over the `charts/` library:
 
 | Operation            | What it does                                                                                                                   |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Download**         | List a Google Drive folder's contents and pick which `.adx` / `.zip` packs to download.                                        |
 | **Filter songs**     | Delete whole song folders whose level is below a chosen minimum.                                                               |
 | **Strip diff slots** | Within each song, drop individual difficulty slots (`&lv_N` / `&inote_N` / `&des_N`) below a chosen level, keeping the folder. |
 | **Remove demo seek** | Strip the `&demo_seek` / `&demo_len` preview markers from `maidata.txt`.                                                       |
@@ -45,7 +46,7 @@ The TUI is a menu of batch operations over the `charts/` library:
 
 The end goal is a pipeline that takes a freshly downloaded pack and produces a cleaned, high-level-only chart set. Steps run in order (threshold is an example — `14` here):
 
-1. **Download** the `.adx` / `.zip` pack from Google Drive. _(no menu item yet — manual / future)_
+1. **Download** — list a Google Drive folder, pick which `.adx` / `.zip` packs you want, download them. _(needs `GDRIVE_API_KEY`; folder must be shared "anyone with link")_
 2. **Unzip** — rename `.adx` → `.zip` if needed, then extract.
 3. **Filter songs** — delete songs whose level is below `14`.
 4. **Delete .mp4** — drop background-video files.
@@ -53,7 +54,7 @@ The end goal is a pipeline that takes a freshly downloaded pack and produces a c
 6. **Strip diff slots** — remove difficulties below `14`.
 7. **Add constants** — prepend the internal level to `&artist`.
 
-Each step (except download) maps to a menu operation above; the pipeline just chains them.
+Each step maps to a menu operation above; the pipeline just chains them.
 
 ## maidata.txt format
 
