@@ -1,27 +1,28 @@
 package tui
 
 import (
-	"strings"
-
+	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 )
 
 type Model struct {
-	cursor  int
-	choices []string
+	list list.Model
 }
 
 func InitialModel() Model {
-	return Model{
-		choices: []string{
-			"Filter songs (delete folder by min lv)",
-			"Strip diff slots (drop slot below lv)",
-			"Remove demo seek",
-			"Add constants (from zetaraku)",
-			"Validate maidata",
-			"Browse / list",
-		},
+	items := []list.Item{
+		item{title: "Filter songs", description: "delete folder by min lv"},
+		item{title: "Strip diff slots", description: "drop slot below lv"},
+		item{title: "Remove demo seek", description: ""},
+		item{title: "Add constants", description: "from zetaraku"},
+		item{title: "Validate maidata", description: ""},
+		item{title: "Browse / list", description: ""},
 	}
+
+	model := Model{list: list.New(items, list.NewDefaultDelegate(), 0, 0)}
+	model.list.Title = "maidata"
+
+	return model
 }
 
 func (model Model) Init() tea.Cmd {
@@ -31,47 +32,23 @@ func (model Model) Init() tea.Cmd {
 func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := message.(type) {
 	case tea.KeyPressMsg:
-		switch message.String() {
-		case "q", "esc", "ctrl+c":
+		if message.String() == "ctrl+c" {
 			return model, tea.Quit
-		case "up", "k", "w":
-			if model.cursor > 0 {
-				model.cursor--
-			}
-		case "down", "j", "s":
-			if model.cursor < len(model.choices)-1 {
-				model.cursor++
-			}
-		case "enter":
-			// TODO: Handle selection logic here
 		}
+	case tea.WindowSizeMsg:
+		width, height := DocStyle.GetFrameSize()
+		model.list.SetSize(message.Width-width, message.Height-height)
 	}
 
-	return model, nil
+	var cmd tea.Cmd
+	model.list, cmd = model.list.Update(message)
+
+	return model, cmd
 }
 
 func (model Model) View() tea.View {
-	var stringBuilder strings.Builder
-
-	stringBuilder.WriteString(TitleStyle.Render("Maidata"))
-	stringBuilder.WriteString("\n\n")
-
-	for index, choice := range model.choices {
-		cursor := "  "
-		row := choice
-		if index == model.cursor {
-			cursor = CursorStyle.Render("> ")
-			row = CursorStyle.Render(choice)
-		}
-		stringBuilder.WriteString(cursor)
-		stringBuilder.WriteString(row)
-		stringBuilder.WriteString("\n")
-	}
-
-	stringBuilder.WriteString("\n")
-	stringBuilder.WriteString(HelpStyle.Render("↑/↓: Navigate • Enter: Select • q: Quit"))
-
-	view := tea.NewView(stringBuilder.String())
+	view := tea.NewView(DocStyle.Render(model.list.View()))
+	view.AltScreen = true
 
 	return view
 }
