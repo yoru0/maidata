@@ -15,6 +15,9 @@ func InitialModel() Model {
 		item{title: "Strip diff slots", description: "drop slot below lv"},
 		item{title: "Remove demo seek", description: ""},
 		item{title: "Add constants", description: "from zetaraku"},
+		item{title: "Unzip folder", description: "unzip .adx files"},
+		item{title: "Convert to .adx", description: "convert folder to .adx"},
+		item{title: "Delete .mp4", description: "delete .mp4 files in folder"},
 		item{title: "Validate maidata", description: ""},
 		item{title: "Browse / list", description: ""},
 	}
