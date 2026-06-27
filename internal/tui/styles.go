@@ -3,5 +3,5 @@ package tui
 import "charm.land/lipgloss/v2"
 
 var (
-	DocStyle    = lipgloss.NewStyle().Margin(1, 2)
+	DocStyle = lipgloss.NewStyle().Margin(1, 2)
 )
