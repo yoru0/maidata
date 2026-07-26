@@ -5,6 +5,7 @@ import (
 	"os"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/yoru0/maidata/internal/config"
 	"github.com/yoru0/maidata/internal/tui"
 )
 
@@ -14,4 +15,15 @@ func main() {
 		fmt.Println("Error running program:", err)
 		os.Exit(1)
 	}
+}
+
+func run() error {
+	config, err := config.Load(os.Args[1:])
+	if err != nil {
+		return err
+	}
+
+	fmt.Print(config)
+
+	return nil
 }
