@@ -15,7 +15,7 @@ const (
 )
 
 const (
-	EnvChartsDir      = "MAIDATA_CHART_DIR"
+	EnvChartsDir     = "MAIDATA_CHART_DIR"
 	EnvDriveAPIKey   = "GDRIVE_API_KEY"
 	EnvDriveFolderID = "GDRIVE_FOLDER_ID"
 )
