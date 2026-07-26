@@ -92,12 +92,10 @@ func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (s
 	if err != nil {
 		return "", fmt.Errorf("drive: build download request: %w", err)
 	}
-
 	response, err := c.httpClient.Do(request)
 	if err != nil {
 		return "", fmt.Errorf("drive: download %s: unexpected status %s", file.Name, err)
 	}
-
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("drive: download %s: unexpected status %s", file.Name, response.Status)
@@ -107,13 +105,11 @@ func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (s
 	if err != nil {
 		return "", fmt.Errorf("drive: create %s: %w", dest, err)
 	}
-
 	if _, err := io.Copy(out, response.Body); err != nil {
 		out.Close()
 		os.Remove(dest)
 		return "", fmt.Errorf("drive: write %s: %w", dest, err)
 	}
-
 	if err := out.Close(); err != nil {
 		os.Remove(dest)
 		return "", fmt.Errorf("drive: close %s: %w", dest, err)
@@ -128,12 +124,10 @@ func (c *Client) getJSON(ctx context.Context, endpoint string, v any) error {
 	if err != nil {
 		return err
 	}
-
 	response, err := c.httpClient.Do(request)
 	if err != nil {
 		return err
 	}
-
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
