@@ -3,57 +3,79 @@ package tui
 import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"github.com/yoru0/maidata/internal/config"
 )
 
+type screen int
+
+const (
+	screenMenu screen = iota
+	screenForm
+	screenPicker
+	screenRunning
+	screenBrowse
+	screenError
+)
+
+// Model is the root Bubble Tea model.
 type Model struct {
-	list list.Model
+	cfg *config.Config
+
+	screen screen
+	action action
+
+	menu   list.Model
+	browse list.Model
 }
 
-func InitialModel() Model {
-	items := []list.Item{
-		item{title: "Download and extract maidata", description: "download and extract maidata from google drive"},
-		item{title: "Clean maidata", description: "remove low level songs, .mp4 files, demo seek, diff slots, and add constants"},
-		item{title: "Download maidata", description: "download maidata from google drive"},
-		item{title: "Extract maidata", description: "extract maidata from zip"},
-		item{title: "Filter folder", description: "delete folder by min lv"},
-		item{title: "Delete .mp4", description: "delete .mp4 files in folder"},
-		item{title: "Remove demo seek", description: ""},
-		item{title: "Strip diff slots", description: "drop slot below lv"},
-		item{title: "Add constants", description: "from zetaraku"},
-		item{title: "Validate maidata", description: ""},
-		item{title: "Browse / list", description: ""},
+// NewModel builds the root model for the given configuration.
+func NewModel(cfg *config.Config) Model {
+	items := menuItems()
+	listItems := make([]list.Item, len(items))
+	for i, it := range items {
+		listItems[i] = it
 	}
 
-	model := Model{list: list.New(items, list.NewDefaultDelegate(), 0, 0)}
-	model.list.Title = "maidata"
+	menu := list.New(listItems, list.NewDefaultDelegate(), 0, 0)
+	menu.Title = "maidata - " + cfg.ChartsDir
 
-	return model
+	browse := list.New([]list.Item{}, list.NewDefaultDelegate(), 0, 0)
+	browse.Title = "charts"
+
+	return Model{cfg: cfg, menu: menu, browse: browse}
 }
 
-func (model Model) Init() tea.Cmd {
+func (m Model) Init() tea.Cmd {
 	return nil
 }
 
-func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
-	switch message := message.(type) {
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
-		if message.String() == "ctrl+c" {
-			return model, tea.Quit
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
 		}
+
 	case tea.WindowSizeMsg:
-		width, height := DocStyle.GetFrameSize()
-		model.list.SetSize(message.Width-width, message.Height-height)
+		w, h := docStyle.GetFrameSize()
+		m.menu.SetSize(msg.Width-w, msg.Height-h)
+		m.browse.SetSize(msg.Width-w, msg.Height-h)
+		return m, nil
 	}
 
-	var cmd tea.Cmd
-	model.list, cmd = model.list.Update(message)
-
-	return model, cmd
+	return m, nil
 }
 
-func (model Model) View() tea.View {
-	view := tea.NewView(DocStyle.Render(model.list.View()))
-	view.AltScreen = true
+func (m Model) View() tea.View {
+	var content string
+	switch m.screen {
+	case screenMenu:
+		content = m.menu.View()
+	case screenBrowse:
+		content = m.browse.View()
+	}
 
+	view := tea.NewView(docStyle.Render(content))
+	view.AltScreen = true
 	return view
 }

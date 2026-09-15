@@ -10,20 +10,21 @@ import (
 )
 
 func main() {
-	p := tea.NewProgram(tui.InitialModel())
-	if _, err := p.Run(); err != nil {
-		fmt.Println("Error running program:", err)
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "maidata:", err)
 		os.Exit(1)
 	}
 }
 
 func run() error {
-	config, err := config.Load(os.Args[1:])
+	cfg, err := config.Load(os.Args[1:])
 	if err != nil {
 		return err
 	}
 
-	fmt.Print(config)
-
+	program := tea.NewProgram(tui.NewModel(cfg))
+	if _, err := program.Run(); err != nil {
+		return fmt.Errorf("run TUI: %w", err)
+	}
 	return nil
 }
