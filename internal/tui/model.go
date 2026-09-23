@@ -55,7 +55,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
-
+		return m.handleKey(msg)
 	case tea.WindowSizeMsg:
 		w, h := docStyle.GetFrameSize()
 		m.menu.SetSize(msg.Width-w, msg.Height-h)
@@ -78,4 +78,34 @@ func (m Model) View() tea.View {
 	view := tea.NewView(docStyle.Render(content))
 	view.AltScreen = true
 	return view
+}
+
+func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+
+	switch m.screen {
+	case screenMenu:
+		if m.menu.FilterState() != list.Filtering {
+			switch key {
+			case "enter":
+				// TODO: handle menu selection
+			case "q":
+				return m, tea.Quit
+			}
+		}
+		return m.updateActiveList(msg)
+	}
+
+	return m, nil
+}
+
+func (m Model) updateActiveList(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	switch m.screen {
+	case screenMenu:
+		m.menu, cmd = m.menu.Update(msg)
+	case screenBrowse:
+		m.browse, cmd = m.browse.Update(msg)
+	}
+	return m, cmd
 }
