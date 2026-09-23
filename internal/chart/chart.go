@@ -33,3 +33,14 @@ func (c *Chart) Set(key, value string) {
 	c.fields = append(c.fields, Field{Key: key, Value: value})
 }
 
+// GetTitle returns the &title value.
+func (c *Chart) GetTitle() string {
+	v, _ := c.Get("title")
+	return v
+}
+
+// GetArtist returns the &artist value.
+func (c *Chart) GetArtist() string {
+	v, _ := c.Get("artist")
+	return v
+}
