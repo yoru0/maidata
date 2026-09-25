@@ -13,6 +13,7 @@ type Level struct {
 
 const plusThreshold = 0.6
 
+// ParseLevel returns a Level from a string representation, e.g. "13+" or "14".
 func ParseLevel(s string) (Level, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -28,20 +29,15 @@ func ParseLevel(s string) (Level, error) {
 		return Level{}, fmt.Errorf("parse level %q: base %d out of range (1-15)", s, base)
 	}
 
-	return Level{
-		Base: base,
-		Plus: plus,
-	}, nil
+	return Level{Base: base, Plus: plus}, nil
 }
 
+// LevelFromConstant returns a Level from a constant value, e.g. 13.6 or 14.0.
 func LevelFromConstant(c float64) Level {
 	base := int(c)
 	plus := c - float64(base)
 
-	return Level{
-		Base: base,
-		Plus: plus >= plusThreshold-1e-9,
-	}
+	return Level{Base: base, Plus: plus >= plusThreshold-1e-9}
 }
 
 func (l Level) Value() float64 {

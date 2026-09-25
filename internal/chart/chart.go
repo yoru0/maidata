@@ -1,5 +1,14 @@
 package chart
 
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// MaxSlots is
+const MaxSlots = 9
+
 // Field is a single "&key=value" entry.
 type Field struct {
 	Key   string
@@ -10,6 +19,12 @@ type Field struct {
 type Chart struct {
 	fields []Field
 	bom    bool
+}
+
+// Slot is one difficulty slot: &lv_N / &des_N / &inote_N.
+type Slot struct {
+	Number int
+	Level  Level
 }
 
 // Get returns the value of the first field with the given key.
@@ -43,4 +58,25 @@ func (c *Chart) GetTitle() string {
 func (c *Chart) GetArtist() string {
 	v, _ := c.Get("artist")
 	return v
+}
+
+// GetSlots returns all difficulties "&lv_N" in ascending order.
+func (c *Chart) GetSlots() []Slot {
+	var slots []Slot
+	for n := 1; n <= MaxSlots; n++ {
+		raw, ok := c.Get(slotKey("lv", n))
+		if !ok || strings.TrimSpace(raw) == "" {
+			continue
+		}
+		lv, err := ParseLevel(raw)
+		if err != nil {
+			continue
+		}
+		slots = append(slots, Slot{Number: n, Level: lv})
+	}
+	return slots
+}
+
+func slotKey(prefix string, n int) string {
+	return fmt.Sprintf("%s_%s", prefix, strconv.Itoa(n))
 }
