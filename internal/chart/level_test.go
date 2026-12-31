@@ -25,6 +25,7 @@ func TestParseLevel(t *testing.T) {
 				if err == nil {
 					t.Errorf("ParseLevel(%q): should fail", tt.input)
 				}
+				return
 			}
 			if err != nil {
 				t.Fatalf("ParseLevel(%q): %v", tt.input, err)
@@ -37,5 +38,44 @@ func TestParseLevel(t *testing.T) {
 }
 
 func TestLevelOrdering(t *testing.T) {
-	
+	tests := []struct {
+		level Level
+		min   Level
+		want  bool
+	}{
+		{Level{Base: 12, Plus: true}, Level{Base: 12}, true},
+		{Level{Base: 12}, Level{Base: 12, Plus: true}, false},
+		{Level{Base: 12, Plus: true}, Level{Base: 13}, false},
+		{Level{Base: 13}, Level{Base: 12, Plus: true}, true},
+		{Level{Base: 14}, Level{Base: 14}, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.level.String()+" at least "+tt.min.String(), func(t *testing.T) {
+			if got := tt.level.Atleast(tt.min); got != tt.want {
+				t.Errorf("got %t, want %t", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLevelFromConstant(t *testing.T) {
+	tests := []struct {
+		constant float64
+		want     string
+	}{
+		{12.0, "12"},
+		{12.5, "12"},
+		{12.6, "12+"},
+		{12.9, "12+"},
+		{13.0, "13"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := LevelFromConstant(tt.constant).String(); got != tt.want {
+				t.Errorf("LevelFromConstant(%.1f): %s, want %s", tt.constant, got, tt.want)
+			}
+		})
+	}
 }
