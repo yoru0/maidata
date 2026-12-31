@@ -1,9 +1,16 @@
 package tui
 
 import (
+	"fmt"
+
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/yoru0/maidata/internal/chart"
 	"github.com/yoru0/maidata/internal/config"
+	"github.com/yoru0/maidata/internal/drive"
+	"github.com/yoru0/maidata/internal/library"
+	"github.com/yoru0/maidata/internal/pipeline"
 )
 
 type screen int
@@ -11,6 +18,8 @@ type screen int
 const (
 	screenMenu screen = iota
 	screenForm
+	screenConfirm
+	screenLoading
 	screenPicker
 	screenRunning
 	screenBrowse
@@ -20,11 +29,21 @@ const (
 type Model struct {
 	cfg *config.Config
 
-	screen screen
-	action action
+	screen  screen
+	action  action
+	width   int
+	height  int
+	request int
 
-	menu   list.Model
-	browse list.Model
+	menu     list.Model
+	browse   list.Model
+	form     form
+	picker   picker
+	run      runState
+	client   *drive.Client
+	minimum  chart.Level
+	err      error
+	quitting bool
 }
 
 func NewModel(cfg *config.Config) Model {
@@ -33,14 +52,11 @@ func NewModel(cfg *config.Config) Model {
 	for i, it := range items {
 		listItems[i] = it
 	}
-
-	menu := list.New(listItems, list.NewDefaultDelegate(), 0, 0)
-	menu.Title = "maidata - " + cfg.ChartsDir
-
-	browse := list.New([]list.Item{}, list.NewDefaultDelegate(), 0, 0)
-	browse.Title = "charts"
-
-	return Model{cfg: cfg, menu: menu, browse: browse}
+	return Model{
+		cfg:    cfg,
+		menu:   newList("maidata - "+cfg.ChartsDir, listItems),
+		browse: newList("charts", nil),
+	}
 }
 
 func (m Model) Init() tea.Cmd {
@@ -51,17 +67,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" {
-			return m, tea.Quit
+			return m.quit()
 		}
 		return m.handleKey(msg)
+	case tea.PasteMsg:
+		if m.screen == screenForm {
+			m.form = m.form.insert(msg.Content)
+			return m, nil
+		}
 	case tea.WindowSizeMsg:
-		w, h := docStyle.GetFrameSize()
-		m.menu.SetSize(msg.Width-w, msg.Height-h)
-		m.browse.SetSize(msg.Width-w, msg.Height-h)
-		return m, nil
+		return m.resize(msg), nil
+	case runMsg:
+		var cmd tea.Cmd
+		m.run, cmd = m.run.apply(msg)
+		if msg.done && m.quitting {
+			return m, tea.Quit
+		}
+		return m, cmd
+	case loadedMsg:
+		return m.showLoaded(msg)
 	}
-
-	return m, nil
+	return m.updateActiveList(msg)
 }
 
 func (m Model) View() tea.View {
@@ -69,8 +95,21 @@ func (m Model) View() tea.View {
 	switch m.screen {
 	case screenMenu:
 		content = m.menu.View()
+	case screenForm:
+		content = m.form.view()
+	case screenConfirm:
+		content = m.confirmView()
+	case screenLoading:
+		content = "Loading...\n\n" + helpStyle.Render("esc back")
+	case screenPicker:
+		content = m.picker.view()
+	case screenRunning:
+		content = m.run.view()
 	case screenBrowse:
 		content = m.browse.View()
+	case screenError:
+		message := lipgloss.NewStyle().Width(m.width).Render("Error: " + m.err.Error())
+		content = errorStyle.Render(message) + "\n\n" + helpStyle.Render("enter/esc back to menu")
 	}
 
 	view := tea.NewView(docStyle.Render(content))
@@ -78,22 +117,203 @@ func (m Model) View() tea.View {
 	return view
 }
 
+func newList(title string, items []list.Item) list.Model {
+	l := list.New(items, list.NewDefaultDelegate(), 0, 0)
+	l.Title = title
+	l.DisableQuitKeybindings()
+	return l
+}
+
+func (m Model) resize(msg tea.WindowSizeMsg) Model {
+	w, h := docStyle.GetFrameSize()
+	m.width, m.height = msg.Width-w, msg.Height-h
+	m.menu.SetSize(m.width, m.height)
+	m.browse.SetSize(m.width, m.height)
+	m.picker = m.picker.resize(m.height)
+	m.run = m.run.resize(m.width, m.height)
+	return m
+}
+
+func (m Model) quit() (tea.Model, tea.Cmd) {
+	if m.screen != screenRunning || m.run.done || m.quitting {
+		return m, tea.Quit
+	}
+	m.quitting = true
+	m.run = m.run.stop()
+	return m, nil
+}
+
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
-
 	switch m.screen {
 	case screenMenu:
-		if m.menu.FilterState() != list.Filtering {
-			switch key {
-			case "enter":
-			case "q":
-				return m, tea.Quit
-			}
+		return m.handleMenuKey(msg)
+	case screenForm:
+		next, submitted, canceled := m.form.handleKey(key)
+		m.form = next
+		if canceled {
+			return m.backToMenu(), nil
+		}
+		if submitted {
+			return m.submitForm()
+		}
+	case screenConfirm:
+		switch key {
+		case "y":
+			return m.startSteps(stepsFor(m.action, m.cfg.ChartsDir, m.minimum))
+		case "n", "esc":
+			return m.backToMenu(), nil
+		}
+	case screenPicker:
+		next, confirmed, canceled := m.picker.handleKey(key)
+		m.picker = next
+		if canceled {
+			return m.backToMenu(), nil
+		}
+		if confirmed {
+			extract := m.action == actionDownloadExtract
+			return m.startSteps(pipeline.Download(m.cfg.ChartsDir, m.client, m.picker.selected(), extract))
+		}
+	case screenRunning:
+		return m.handleRunKey(msg)
+	case screenBrowse:
+		if key == "esc" && m.browse.FilterState() == list.Unfiltered {
+			return m.backToMenu(), nil
 		}
 		return m.updateActiveList(msg)
+	case screenLoading, screenError:
+		if key == "esc" || (key == "enter" && m.screen == screenError) {
+			return m.backToMenu(), nil
+		}
+	}
+	return m, nil
+}
+
+func (m Model) handleMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.menu.FilterState() != list.Filtering {
+		switch msg.String() {
+		case "enter":
+			if item, ok := m.menu.SelectedItem().(menuItem); ok {
+				return m.startAction(item.action)
+			}
+			return m, nil
+		case "q":
+			return m, tea.Quit
+		}
+	}
+	return m.updateActiveList(msg)
+}
+
+func (m Model) handleRunKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if m.run.done && (key == "enter" || key == "esc") {
+		return m.backToMenu(), nil
+	}
+	if key == "esc" {
+		m.run = m.run.stop()
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.run.log, cmd = m.run.log.Update(msg)
+	return m, cmd
+}
+
+func (m Model) backToMenu() Model {
+	m.screen = screenMenu
+	m.request++
+	return m
+}
+
+func (m Model) startAction(a action) (tea.Model, tea.Cmd) {
+	m.action = a
+	switch {
+	case a == actionBrowse:
+		m.screen = screenLoading
+		m.request++
+		return m, scanLibrary(m.request, m.cfg.ChartsDir)
+	case a.needsLevel():
+		m.form = form{prompt: "Lowest level to keep, for example 14 or 13+", value: m.cfg.MinLevel}
+		m.screen = screenForm
+		return m, nil
+	case a.needsDrive():
+		client, err := drive.NewClient(m.cfg.DriveAPIKey, "")
+		if err != nil {
+			return m.showError(err), nil
+		}
+		m.client = client
+		m.form = form{prompt: "Google Drive folder link or ID", value: m.cfg.DriveFolderID}
+		m.screen = screenForm
+		return m, nil
+	}
+	return m.confirmOrStart()
+}
+
+func (m Model) submitForm() (tea.Model, tea.Cmd) {
+	if m.action.needsDrive() {
+		folderID := drive.FolderID(m.form.value)
+		if folderID == "" {
+			m.form.problem = "Enter a folder link or ID."
+			return m, nil
+		}
+		m.screen = screenLoading
+		m.request++
+		return m, listPacks(m.request, m.client, folderID)
 	}
 
+	minimum, err := chart.ParseLevel(m.form.value)
+	if err != nil {
+		m.form.problem = "Enter a level from 1 to 15, with or without a plus."
+		return m, nil
+	}
+	m.minimum = minimum
+	return m.confirmOrStart()
+}
+
+func (m Model) confirmOrStart() (tea.Model, tea.Cmd) {
+	if m.action.deletes() {
+		m.screen = screenConfirm
+		return m, nil
+	}
+	return m.startSteps(stepsFor(m.action, m.cfg.ChartsDir, m.minimum))
+}
+
+func (m Model) startSteps(steps []pipeline.Step) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	m.run, cmd = startRun(steps, m.width, m.height)
+	m.screen = screenRunning
+	return m, cmd
+}
+
+func (m Model) showLoaded(msg loadedMsg) (tea.Model, tea.Cmd) {
+	if m.screen != screenLoading || msg.request != m.request {
+		return m, nil
+	}
+	if msg.err != nil {
+		return m.showError(msg.err), nil
+	}
+	if m.action == actionBrowse {
+		return m.showSongs(msg.songs)
+	}
+	m.picker = newPicker(msg.packs, m.height)
+	m.screen = screenPicker
 	return m, nil
+}
+
+func (m Model) showSongs(songs []library.Song) (tea.Model, tea.Cmd) {
+	items := make([]list.Item, len(songs))
+	for i, song := range songs {
+		items[i] = browseItem{title: song.Rel, description: song.Dir}
+	}
+	m.browse = newList(fmt.Sprintf("charts - %d songs", len(songs)), items)
+	m.browse.SetSize(m.width, m.height)
+	m.screen = screenBrowse
+	return m, nil
+}
+
+func (m Model) showError(err error) Model {
+	m.err = err
+	m.screen = screenError
+	return m
 }
 
 func (m Model) updateActiveList(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -105,4 +325,20 @@ func (m Model) updateActiveList(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.browse, cmd = m.browse.Update(msg)
 	}
 	return m, cmd
+}
+
+func (m Model) confirmView() string {
+	effect := ""
+	switch m.action {
+	case actionClean:
+		effect = fmt.Sprintf("This deletes songs, difficulty slots below %s, and all .mp4 files, then edits the remaining songs.", m.minimum)
+	case actionFilter:
+		effect = fmt.Sprintf("This deletes every song whose highest level is below %s.", m.minimum)
+	case actionStrip:
+		effect = fmt.Sprintf("This deletes every difficulty slot below %s.", m.minimum)
+	case actionDeleteMP4:
+		effect = "This deletes every .mp4 file."
+	}
+	body := lipgloss.NewStyle().Width(m.width).Render(effect + " You cannot undo it here.\n\nFolder: " + m.cfg.ChartsDir)
+	return titleStyle.Render("Are you sure?") + "\n\n" + body + "\n\n" + helpStyle.Render("y continue · n/esc back")
 }

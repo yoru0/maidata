@@ -8,6 +8,7 @@ const (
 	actionClean
 	actionDownload
 	actionExtract
+	actionPack
 	actionFilter
 	actionDeleteMP4
 	actionDemoSeek
@@ -20,6 +21,14 @@ const (
 func (a action) needsLevel() bool {
 	switch a {
 	case actionClean, actionFilter, actionStrip:
+		return true
+	}
+	return false
+}
+
+func (a action) deletes() bool {
+	switch a {
+	case actionClean, actionFilter, actionDeleteMP4, actionStrip:
 		return true
 	}
 	return false

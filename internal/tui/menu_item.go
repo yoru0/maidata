@@ -16,6 +16,7 @@ func menuItems() []menuItem {
 		{"Clean maidata", "filter songs, delete .mp4, remove demo seek, strip slots, add constants", actionClean},
 		{"Download maidata", "download .adx packs from google drive", actionDownload},
 		{"Extract maidata", "unpack .adx/.zip archives in the charts folder", actionExtract},
+		{"Convert to .adx", "pack each version folder into charts/output", actionPack},
 		{"Filter songs", "delete song folders below a minimum level", actionFilter},
 		{"Delete .mp4", "remove background-video files", actionDeleteMP4},
 		{"Remove demo seek", "strip &demo_seek / &demo_len preview markers", actionDemoSeek},
