@@ -17,7 +17,6 @@ const (
 	actionBrowse
 )
 
-// needsLevel returns true if the action requires a level to be specified.
 func (a action) needsLevel() bool {
 	switch a {
 	case actionClean, actionFilter, actionStrip:
@@ -26,7 +25,6 @@ func (a action) needsLevel() bool {
 	return false
 }
 
-// needsDrive returns true if the action requires a GDrive client to be initialized.
 func (a action) needsDrive() bool {
 	switch a {
 	case actionDownload, actionDownloadExtract:

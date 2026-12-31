@@ -26,7 +26,6 @@ type Client struct {
 	apiKey     string
 }
 
-// NewClient returns a Drive client. baseURL is overridable for tests.
 func NewClient(apiKey, baseURL string) (*Client, error) {
 	if apiKey == "" {
 		return nil, fmt.Errorf("drive: GDRIVE_API_KEY is not set")
@@ -42,7 +41,6 @@ func NewClient(apiKey, baseURL string) (*Client, error) {
 	}, nil
 }
 
-// ListFolder returns every file directly inside the given folder, with pagination.
 func (c *Client) ListFolder(ctx context.Context, folderID string) ([]File, error) {
 	if folderID == "" {
 		return nil, fmt.Errorf("drive: folderID is empty")
@@ -78,7 +76,6 @@ func (c *Client) ListFolder(ctx context.Context, folderID string) ([]File, error
 	}
 }
 
-// DownloadFile returns the path to the downloaded file.
 func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (string, error) {
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return "", fmt.Errorf("drive: create dest dir: %w", err)
@@ -118,7 +115,6 @@ func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (s
 	return dest, nil
 }
 
-// getJSON returns the JSON response from the given endpoint and decodes it into v.
 func (c *Client) getJSON(ctx context.Context, endpoint string, v any) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {

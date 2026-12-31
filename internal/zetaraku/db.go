@@ -10,7 +10,6 @@ type DB struct {
 	byTitle map[string][]Sheet
 }
 
-// NewDB returns a new DB instance with the given songs.
 func NewDB(songs []Song) *DB {
 	db := &DB{byTitle: make(map[string][]Sheet, len(songs))}
 	for _, song := range songs {
@@ -20,7 +19,6 @@ func NewDB(songs []Song) *DB {
 	return db
 }
 
-// Constant returns the internal constant for the sheet of the given song.
 func (db *DB) Constant(title string, level chart.Level) (float64, bool) {
 	sheets, ok := db.byTitle[normalizeTitle(title)]
 	if !ok {
@@ -47,7 +45,6 @@ func (db *DB) Constant(title string, level chart.Level) (float64, bool) {
 	return best, found
 }
 
-// normalizeTitle returns a normalized title with whitespace trimmed.
 func normalizeTitle(title string) string {
 	return strings.Join(strings.Fields(title), " ")
 }

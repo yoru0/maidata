@@ -1,6 +1,5 @@
 package tui
 
-// browseItem adapts a library song for the browse list.
 type browseItem struct {
 	title       string
 	description string

@@ -9,7 +9,6 @@ import (
 func TestScanFindsNestedSongs(t *testing.T) {
 	root := t.TempDir()
 
-	// Versioned layout: charts/01. maimai/Song A/maidata.txt
 	songA := filepath.Join(root, "01. maimai", "Song A")
 	if err := os.MkdirAll(songA, 0o755); err != nil {
 		t.Fatal(err)
@@ -18,7 +17,6 @@ func TestScanFindsNestedSongs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Flat layout: charts/Song B/maidata.txt
 	songB := filepath.Join(root, "Song B")
 	if err := os.MkdirAll(songB, 0o755); err != nil {
 		t.Fatal(err)
@@ -27,7 +25,6 @@ func TestScanFindsNestedSongs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A folder without maidata.txt is not a song.
 	if err := os.MkdirAll(filepath.Join(root, "not-a-song"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +36,6 @@ func TestScanFindsNestedSongs(t *testing.T) {
 	if len(songs) != 2 {
 		t.Fatalf("found %d songs, want 2: %+v", len(songs), songs)
 	}
-	// Sorted by relative path: "01. maimai\Song A" < "Song B".
 	if songs[0].Dir != songA || songs[1].Dir != songB {
 		t.Errorf("unexpected order: %+v", songs)
 	}

@@ -10,7 +10,6 @@ func (i menuItem) Title() string       { return i.title }
 func (i menuItem) Description() string { return i.description }
 func (i menuItem) FilterValue() string { return i.title }
 
-// menuItems returns the list of menu items for the TUI.
 func menuItems() []menuItem {
 	return []menuItem{
 		{"Download and extract maidata", "download .adx packs from google drive and unpack them", actionDownloadExtract},

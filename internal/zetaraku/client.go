@@ -16,7 +16,6 @@ type Client struct {
 	url        string
 }
 
-// NewClient returns a Zetaraku client.
 func NewClient(url string) *Client {
 	if url == "" {
 		url = DefaultDataURL
@@ -27,7 +26,6 @@ func NewClient(url string) *Client {
 	}
 }
 
-// Fetch returns the database of songs from the Zetaraku API.
 func (c *Client) Fetch(ctx context.Context) (*DB, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {

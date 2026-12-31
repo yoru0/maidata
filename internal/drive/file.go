@@ -9,7 +9,6 @@ type File struct {
 	Size     string `json:"size"`
 }
 
-// ByteSize returns the file size in bytes.
 func (f File) ByteSize() int64 {
 	n, err := strconv.ParseInt(f.Size, 10, 64)
 	if err != nil {

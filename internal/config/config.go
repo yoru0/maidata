@@ -27,7 +27,6 @@ type Config struct {
 	DriveFolderID string
 }
 
-// Load returns Config from the given args and environment variables.
 func Load(args []string) (*Config, error) {
 	_ = godotenv.Load()
 

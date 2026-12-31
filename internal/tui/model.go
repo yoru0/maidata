@@ -17,7 +17,6 @@ const (
 	screenError
 )
 
-// Model is the root Bubble Tea model.
 type Model struct {
 	cfg *config.Config
 
@@ -28,7 +27,6 @@ type Model struct {
 	browse list.Model
 }
 
-// NewModel builds the root model for the given configuration.
 func NewModel(cfg *config.Config) Model {
 	items := menuItems()
 	listItems := make([]list.Item, len(items))
@@ -88,7 +86,6 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.menu.FilterState() != list.Filtering {
 			switch key {
 			case "enter":
-				// TODO: handle menu selection
 			case "q":
 				return m, tea.Quit
 			}

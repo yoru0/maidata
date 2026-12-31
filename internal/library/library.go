@@ -8,17 +8,14 @@ import (
 	"sort"
 )
 
-// MaidataFileName is the chart data file every song folder must contain.
 const MaidataFileName = "maidata.txt"
 
-// Song is one song folder inside the charts directory.
 type Song struct {
 	Dir         string
 	Rel         string
 	MaidataPath string
 }
 
-// Scan returns every song folder, sorted by relative path.
 func Scan(root string) ([]Song, error) {
 	info, err := os.Stat(root)
 	if err != nil {
