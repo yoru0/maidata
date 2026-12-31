@@ -1,0 +1,132 @@
+package archive
+
+import (
+	"archive/zip"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+type entry struct {
+	name    string
+	content string
+	nonUTF8 bool
+}
+
+func writeZip(t *testing.T, name string, entries []entry) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	out, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	w := zip.NewWriter(out)
+	for _, e := range entries {
+		f, err := w.CreateHeader(&zip.FileHeader{Name: e.name, NonUTF8: e.nonUTF8, Method: zip.Deflate})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte(e.content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestExtractPlacement(t *testing.T) {
+	tests := []struct {
+		name    string
+		archive string
+		entries []entry
+		want    string
+	}{
+		{"single top folder", "download.adx", []entry{{name: "22. BUDDiES/"}, {name: "22. BUDDiES/Song/maidata.txt"}}, "22. BUDDiES/Song/maidata.txt"},
+		{"loose files", "Song.adx", []entry{{name: "maidata.txt"}, {name: "track.mp3"}}, "Song/maidata.txt"},
+		{"several folders", "Pack.zip", []entry{{name: "A/maidata.txt"}, {name: "B/maidata.txt"}}, "Pack/A/maidata.txt"},
+		{"windows separators", "Pack.zip", []entry{{name: `V\Song\maidata.txt`}}, "V/Song/maidata.txt"},
+		{"code page 437 name", "Pack.zip", []entry{{name: "V/L\x94schen/maidata.txt", nonUTF8: true}}, "V/Löschen/maidata.txt"},
+		{"unflagged UTF-8 name", "Pack.zip", []entry{{name: "V/宴/maidata.txt", nonUTF8: true}}, "V/宴/maidata.txt"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dest := t.TempDir()
+			if _, err := Extract(context.Background(), writeZip(t, tt.archive, tt.entries), dest); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(dest, filepath.FromSlash(tt.want))); err != nil {
+				t.Errorf("missing %s: %v", tt.want, err)
+			}
+		})
+	}
+}
+
+func TestExtractRejectsEscapingEntries(t *testing.T) {
+	for _, name := range []string{"../evil.txt", "a/../../evil.txt", `..\evil.txt`, "/evil.txt"} {
+		t.Run(name, func(t *testing.T) {
+			parent := t.TempDir()
+			dest := filepath.Join(parent, "charts")
+			src := writeZip(t, "pack.zip", []entry{{name: "ok/maidata.txt"}, {name: name}})
+			if _, err := Extract(context.Background(), src, dest); err == nil {
+				t.Error("Extract should reject the archive")
+			}
+			if _, err := os.Stat(filepath.Join(parent, "evil.txt")); err == nil {
+				t.Error("file was written outside the destination")
+			}
+			if entries, err := os.ReadDir(dest); err == nil && len(entries) != 0 {
+				t.Errorf("rejected archive left files behind: %v", entries)
+			}
+		})
+	}
+}
+
+func TestExtractKeepsExistingFolder(t *testing.T) {
+	dest := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dest, "V"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := writeZip(t, "pack.zip", []entry{{name: "V/Song/maidata.txt"}})
+	if _, err := Extract(context.Background(), src, dest); !errors.Is(err, ErrExists) {
+		t.Errorf("err = %v, want ErrExists", err)
+	}
+}
+
+func TestExtractFailureLeavesNothingBehind(t *testing.T) {
+	dest := t.TempDir()
+	src := writeZip(t, "pack.zip", []entry{{name: "V/a"}, {name: "V/a/b"}})
+	if _, err := Extract(context.Background(), src, dest); err == nil {
+		t.Fatal("Extract should fail when a file is also used as a folder")
+	}
+	if _, err := os.Stat(filepath.Join(dest, "V")); !os.IsNotExist(err) {
+		t.Error("partial folder left behind")
+	}
+}
+
+func TestExtractEmptyArchive(t *testing.T) {
+	if _, err := Extract(context.Background(), writeZip(t, "empty.zip", nil), t.TempDir()); err == nil {
+		t.Error("Extract should fail on an empty archive")
+	}
+}
+
+func TestIsArchive(t *testing.T) {
+	for name, want := range map[string]bool{"a.adx": true, "a.ZIP": true, "a.txt": false, "adx": false} {
+		if got := IsArchive(name); got != want {
+			t.Errorf("IsArchive(%q) = %t, want %t", name, got, want)
+		}
+	}
+}
+
+func TestPackRefusesToOverwrite(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "pack.adx")
+	if err := os.WriteFile(dest, []byte("original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Pack(context.Background(), t.TempDir(), dest); !errors.Is(err, ErrExists) {
+		t.Errorf("err = %v, want ErrExists", err)
+	}
+}
