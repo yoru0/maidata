@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -18,6 +20,11 @@ const DefaultBaseURL = "https://www.googleapis.com/drive/v3"
 const (
 	listPageSize    = 1000
 	downloadTimeout = 30 * time.Minute
+)
+
+var (
+	folderIDPattern  = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	folderURLPattern = regexp.MustCompile(`/folders/([A-Za-z0-9_-]+)`)
 )
 
 type Client struct {
@@ -41,9 +48,16 @@ func NewClient(apiKey, baseURL string) (*Client, error) {
 	}, nil
 }
 
+func FolderID(input string) string {
+	if match := folderURLPattern.FindStringSubmatch(input); match != nil {
+		return match[1]
+	}
+	return strings.TrimSpace(input)
+}
+
 func (c *Client) ListFolder(ctx context.Context, folderID string) ([]File, error) {
-	if folderID == "" {
-		return nil, fmt.Errorf("drive: folderID is empty")
+	if !folderIDPattern.MatchString(folderID) {
+		return nil, fmt.Errorf("drive: %q is not a folder ID", folderID)
 	}
 
 	var files []File
@@ -53,7 +67,6 @@ func (c *Client) ListFolder(ctx context.Context, folderID string) ([]File, error
 			"q":        {fmt.Sprintf("'%s' in parents and trashed = false", folderID)},
 			"fields":   {"nextPageToken, files(id, name, mimeType, size)"},
 			"pageSize": {strconv.Itoa(listPageSize)},
-			"key":      {c.apiKey},
 		}
 		if pageToken != "" {
 			query.Set("pageToken", pageToken)
@@ -82,53 +95,55 @@ func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (s
 	}
 
 	dest := filepath.Join(destDir, filepath.Base(file.Name))
-	query := url.Values{"alt": {"media"}, "key": {c.apiKey}}
-	endpoint := fmt.Sprintf("%s/files/%s?%s", c.baseURL, url.PathEscape(file.ID), query.Encode())
-
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	endpoint := fmt.Sprintf("%s/files/%s?alt=media", c.baseURL, url.PathEscape(file.ID))
+	response, err := c.get(ctx, endpoint)
 	if err != nil {
-		return "", fmt.Errorf("drive: build download request: %w", err)
-	}
-	response, err := c.httpClient.Do(request)
-	if err != nil {
-		return "", fmt.Errorf("drive: download %s: unexpected status %s", file.Name, err)
+		return "", fmt.Errorf("drive: download %s: %w", file.Name, err)
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("drive: download %s: unexpected status %s", file.Name, response.Status)
-	}
 
-	out, err := os.Create(dest)
+	out, err := os.CreateTemp(destDir, ".download-*.tmp")
 	if err != nil {
-		return "", fmt.Errorf("drive: create %s: %w", dest, err)
+		return "", fmt.Errorf("drive: create temporary file: %w", err)
 	}
+	defer os.Remove(out.Name())
 	if _, err := io.Copy(out, response.Body); err != nil {
 		out.Close()
-		os.Remove(dest)
 		return "", fmt.Errorf("drive: write %s: %w", dest, err)
 	}
 	if err := out.Close(); err != nil {
-		os.Remove(dest)
 		return "", fmt.Errorf("drive: close %s: %w", dest, err)
+	}
+	if err := os.Rename(out.Name(), dest); err != nil {
+		return "", fmt.Errorf("drive: save %s: %w", dest, err)
 	}
 
 	return dest, nil
 }
 
 func (c *Client) getJSON(ctx context.Context, endpoint string, v any) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return err
-	}
-	response, err := c.httpClient.Do(request)
+	response, err := c.get(ctx, endpoint)
 	if err != nil {
 		return err
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-		return fmt.Errorf("unexpected status %s: %s", response.Status, body)
-	}
-
 	return json.NewDecoder(response.Body).Decode(v)
+}
+
+func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("X-Goog-Api-Key", c.apiKey)
+	response, err := c.httpClient.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode != http.StatusOK {
+		defer response.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+		return nil, fmt.Errorf("unexpected status %s: %s", response.Status, body)
+	}
+	return response, nil
 }

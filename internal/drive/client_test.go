@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -28,7 +29,7 @@ func TestListFolderPaginates(t *testing.T) {
 	}
 	call := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("key") != "test-key" {
+		if r.Header.Get("X-Goog-Api-Key") != "test-key" {
 			t.Errorf("missing api key in request: %s", r.URL)
 		}
 		if call == 1 && r.URL.Query().Get("pageToken") != "page2" {
@@ -122,5 +123,55 @@ func TestDownloadHTTPError(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(dest, "pack.adx")); !os.IsNotExist(err) {
 		t.Error("failed download must not leave a file behind")
+	}
+}
+
+func TestInterruptedDownloadKeepsExistingFile(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.Write([]byte("partial"))
+	}))
+	defer server.Close()
+	client, err := NewClient("test-key", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dest := t.TempDir()
+	path := filepath.Join(dest, "pack.adx")
+	if err := os.WriteFile(path, []byte("original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.DownloadFile(context.Background(), File{ID: "f1", Name: "pack.adx"}, dest); err == nil {
+		t.Error("DownloadFile should fail when the connection drops")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "original" {
+		t.Errorf("existing file = %q, %v", got, err)
+	}
+	if entries, err := os.ReadDir(dest); err != nil || len(entries) != 1 {
+		t.Errorf("temporary files left behind: %v, %v", entries, err)
+	}
+}
+
+func TestErrorsDoNotContainTheKey(t *testing.T) {
+	client, err := NewClient("secret-key", "http://127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.ListFolder(context.Background(), "folder123")
+	if err == nil || strings.Contains(err.Error(), "secret-key") {
+		t.Errorf("err = %v, want an error without the key", err)
+	}
+}
+
+func TestFolderID(t *testing.T) {
+	for input, want := range map[string]string{
+		"abc_-123": "abc_-123",
+		" abc ":    "abc",
+		"https://drive.google.com/drive/folders/abc123?usp=sharing": "abc123",
+	} {
+		if got := FolderID(input); got != want {
+			t.Errorf("FolderID(%q) = %q, want %q", input, got, want)
+		}
 	}
 }
