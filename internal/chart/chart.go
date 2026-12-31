@@ -2,6 +2,7 @@ package chart
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -45,6 +46,18 @@ func (c *Chart) Set(key, value string) {
 	c.appendField(key, value)
 }
 
+func (c *Chart) Delete(key string) bool {
+	before := len(c.fields)
+	c.fields = slices.DeleteFunc(c.fields, func(f Field) bool { return f.Key == key })
+	return len(c.fields) < before
+}
+
+func (c *Chart) DeleteSlot(n int) {
+	for _, prefix := range []string{"lv", "des", "inote"} {
+		c.Delete(slotKey(prefix, n))
+	}
+}
+
 func (c *Chart) GetTitle() string {
 	v, _ := c.Get("title")
 	return v
@@ -69,6 +82,31 @@ func (c *Chart) GetSlots() []Slot {
 		slots = append(slots, Slot{Number: n, Level: lv})
 	}
 	return slots
+}
+
+func (c *Chart) GetUnreadableSlots() []int {
+	var slots []int
+	for n := 1; n <= MaxSlots; n++ {
+		raw, _ := c.Get(slotKey("lv", n))
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		if _, err := ParseLevel(raw); err != nil {
+			slots = append(slots, n)
+		}
+	}
+	return slots
+}
+
+func (c *Chart) GetMaxLevel() (Level, bool) {
+	var highest Level
+	slots := c.GetSlots()
+	for _, slot := range slots {
+		if slot.Level.Value() > highest.Value() {
+			highest = slot.Level
+		}
+	}
+	return highest, len(slots) > 0
 }
 
 func (c *Chart) appendField(key, value string) {

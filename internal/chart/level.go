@@ -14,7 +14,7 @@ type Level struct {
 const plusThreshold = 0.6
 
 func ParseLevel(s string) (Level, error) {
-	s = strings.TrimSpace(s)
+	s = foldFullWidth(strings.TrimSpace(s))
 	if s == "" {
 		return Level{}, fmt.Errorf("parse level: empty string")
 	}
@@ -57,4 +57,16 @@ func (l Level) String() string {
 	}
 
 	return strconv.Itoa(l.Base)
+}
+
+func foldFullWidth(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '０' && r <= '９' {
+			return r - '０' + '0'
+		}
+		if r == '＋' {
+			return '+'
+		}
+		return r
+	}, s)
 }
