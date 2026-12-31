@@ -14,8 +14,12 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !filepath.IsAbs(cfg.ChartsDir) {
-		t.Errorf("ChartsDir should be absolute, got %q", cfg.ChartsDir)
+	want, err := filepath.Abs("charts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ChartsDir != want {
+		t.Errorf("ChartsDir = %q, want %q", cfg.ChartsDir, want)
 	}
 	if cfg.MinLevel != DefaultMinLevel {
 		t.Errorf("MinLevel = %q, want %q", cfg.MinLevel, DefaultMinLevel)

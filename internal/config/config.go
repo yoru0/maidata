@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	DefaultChartsDir = "../charts"
+	DefaultChartsDir = "charts"
 	DefaultMinLevel  = "14"
 )
 
@@ -32,7 +32,7 @@ func Load(args []string) (*Config, error) {
 
 	fs := flag.NewFlagSet("maidata", flag.ContinueOnError)
 	chartsDir := fs.String("charts", envOrDefault(EnvChartsDir, DefaultChartsDir), "path to the charts library")
-	minLevel := fs.String("min-level", DefaultMinLevel, "default minimum level for filter")
+	minLevel := fs.String("min-level", DefaultMinLevel, "default minimum level for filter and strip")
 	if err := fs.Parse(args); err != nil {
 		return nil, fmt.Errorf("parse flags: %w", err)
 	}
