@@ -4,7 +4,21 @@ A terminal (TUI) tool to batch-manage a personal **maimai** chart library.
 
 maimai charts are stored as `maidata.txt` files (the [simai](https://w.atwiki.jp/simai/) format). This tool runs bulk operations over a whole folder of charts — filtering by level, stripping difficulties, cleaning metadata, packing/unpacking `.adx` archives, and validating — so the collection can be curated without editing each song by hand.
 
-> **Status:** early WIP. The TUI menu skeleton runs (Bubble Tea v2 + Bubbles + Lip Gloss), but none of the operations below are wired up yet. The `internal/chart` package (the `maidata.txt` parser everything depends on) is still empty.
+## Usage
+
+```sh
+go run ./cmd/maidata
+```
+
+The tool works on the `charts/` folder. Use `-charts <folder>` to choose another one and `-min-level 13+` to change the suggested level.
+
+Settings can also go in a `.env` file (see `.env.example`):
+
+| Setting             | Purpose                                             |
+| ------------------- | --------------------------------------------------- |
+| `MAIDATA_CHART_DIR` | Charts folder to use instead of `charts/`           |
+| `GDRIVE_API_KEY`    | Google Drive API key, needed only for downloads     |
+| `GDRIVE_FOLDER_ID`  | Drive folder suggested when you download            |
 
 ## Layout
 
@@ -17,10 +31,17 @@ charts/                     # the chart library, grouped by game version
       bg.jpg                # jacket / background
       (track.mp4)           # optional background video
   ...
-  22. BUDDiES.adx           # kept zipped as .adx — test fixtures for the Unzip feature
+  output/                   # packs made by Convert to .adx
 cmd/maidata/                # entry point
-internal/tui/               # Bubble Tea model, menu, styles
-internal/chart/             # maidata.txt parser (TODO)
+internal/tui/               # menu, forms, file picker, progress screen
+internal/pipeline/          # runs operations in order
+internal/ops/               # the operations
+internal/chart/             # maidata.txt parser
+internal/archive/           # .adx and .zip files
+internal/library/           # finds the songs
+internal/drive/             # Google Drive client
+internal/zetaraku/          # level constants client
+internal/config/            # flags and settings
 ```
 
 Each song folder holds one `maidata.txt` plus its assets. There are ~1300 charts spanning every version from the original _maimai_ through _CiRCLE_.
@@ -36,8 +57,8 @@ The TUI is a menu of batch operations over the `charts/` library:
 | **Strip diff slots** | Within each song, drop individual difficulty slots (`&lv_N` / `&inote_N` / `&des_N`) below a chosen level, keeping the folder. |
 | **Remove demo seek** | Strip the `&demo_seek` / `&demo_len` preview markers from `maidata.txt`.                                                       |
 | **Add constants**    | Fetch internal level constants from zetaraku's data and prepend them to the `&artist` field, e.g. `Hiro` → `[14.2] Hiro`.      |
-| **Unzip folder**     | Unpack `.adx` archives into plain chart folders (see below).                                                                   |
-| **Convert to .adx**  | Re-pack a chart folder back into a `.adx` archive.                                                                             |
+| **Extract maidata**  | Unpack `.adx` archives into plain chart folders (see below).                                                                   |
+| **Convert to .adx**  | Pack each version folder into `charts/output/`. Existing packs are kept.                                                                             |
 | **Delete .mp4**      | Remove `.mp4` background-video files from folders.                                                                             |
 | **Validate maidata** | Check that `maidata.txt` files are well-formed and parseable.                                                                  |
 | **Browse / list**    | View the charts in the TUI list.                                                                                               |
@@ -55,6 +76,15 @@ The end goal is a pipeline that takes a freshly downloaded pack and produces a c
 7. **Add constants** — prepend the internal level to `&artist`.
 
 Each step maps to a menu operation above; the pipeline just chains them.
+
+**Clean maidata** runs steps 3 to 7 in one go.
+
+### Safety
+
+- Operations that delete something ask for confirmation first.
+- A song with a level the tool cannot read, such as `宴`, is never deleted. It is reported instead.
+- Extracting skips a pack when its folder already exists, so cleaned songs are not overwritten.
+- `esc` cancels a running operation after the current item.
 
 ## maidata.txt format
 
@@ -88,7 +118,7 @@ zetaraku publishes these decimal constants; the **Add constants** operation pull
 
 ## .adx packs
 
-`.adx` is just a **zip archive** of a chart pack. To open one by hand you rename `.adx` → `.zip` and extract it; the **Unzip folder** operation automates that, and **Convert to .adx** does the reverse. New packs are downloaded as `.adx` and unpacked into `charts/` for processing.
+`.adx` is just a **zip archive** of a chart pack. To open one by hand you rename `.adx` → `.zip` and extract it; the **Extract maidata** operation automates that, and **Convert to .adx** does the reverse. New packs are downloaded as `.adx` and unpacked into `charts/` for processing.
 
 ## References
 
