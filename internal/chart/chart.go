@@ -13,12 +13,15 @@ const MaxSlots = 9
 type Field struct {
 	Key   string
 	Value string
+	end   string
 }
 
 // Chart is a collection of fields on a maidata.txt file.
 type Chart struct {
-	fields []Field
-	bom    bool
+	fields   []Field
+	bom      bool
+	preamble string
+	newline  string
 }
 
 // Slot is one difficulty slot: &lv_N / &des_N / &inote_N.
@@ -37,7 +40,8 @@ func (c *Chart) Get(key string) (string, bool) {
 	return "", false
 }
 
-// Set replaces the value of the first field with the given key.
+// Set replaces the value of the first field with the given key, or adds the
+// field at the end if there is none.
 func (c *Chart) Set(key, value string) {
 	for i := range c.fields {
 		if c.fields[i].Key == key {
@@ -45,7 +49,7 @@ func (c *Chart) Set(key, value string) {
 			return
 		}
 	}
-	c.fields = append(c.fields, Field{Key: key, Value: value})
+	c.appendField(key, value)
 }
 
 // GetTitle returns the &title value.
@@ -75,6 +79,22 @@ func (c *Chart) GetSlots() []Slot {
 		slots = append(slots, Slot{Number: n, Level: lv})
 	}
 	return slots
+}
+
+func (c *Chart) appendField(key, value string) {
+	newline := c.newline
+	if newline == "" {
+		newline = "\n"
+	}
+	added := Field{Key: key, Value: value}
+	if n := len(c.fields); n > 0 {
+		if last := &c.fields[n-1]; last.end == "" {
+			last.end = newline
+		} else {
+			added.end = newline
+		}
+	}
+	c.fields = append(c.fields, added)
 }
 
 func slotKey(prefix string, n int) string {
