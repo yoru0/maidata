@@ -77,8 +77,7 @@ func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (s
 	}
 
 	dest := filepath.Join(destDir, filepath.Base(file.Name))
-	endpoint := fmt.Sprintf("%s/files/%s?alt=media", c.baseURL, url.PathEscape(file.ID))
-	response, err := c.get(ctx, endpoint)
+	response, err := c.getContent(ctx, file)
 	if err != nil {
 		return "", fmt.Errorf("drive: download %s: %w", file.Name, err)
 	}
@@ -101,6 +100,23 @@ func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (s
 	}
 
 	return dest, nil
+}
+
+func (c *Client) ReadFile(ctx context.Context, file File) ([]byte, error) {
+	response, err := c.getContent(ctx, file)
+	if err != nil {
+		return nil, fmt.Errorf("drive: read %s: %w", file.Name, err)
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		return nil, fmt.Errorf("drive: read %s: %w", file.Name, err)
+	}
+	return data, nil
+}
+
+func (c *Client) getContent(ctx context.Context, file File) (*http.Response, error) {
+	return c.get(ctx, fmt.Sprintf("%s/files/%s?alt=media", c.baseURL, url.PathEscape(file.ID)))
 }
 
 func (c *Client) search(ctx context.Context, folders string) ([]listedFile, error) {
