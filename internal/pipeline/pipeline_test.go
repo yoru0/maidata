@@ -70,8 +70,8 @@ func TestClean(t *testing.T) {
 
 	fetch := func(context.Context) (ops.ConstantSource, error) { return constantSource(14.2), nil }
 	var lines []string
-	results := Run(context.Background(), Clean(root, chart.Level{Base: 14}, fetch), func(line string) {
-		lines = append(lines, line)
+	results := Run(context.Background(), Clean(root, chart.Level{Base: 14}, fetch), func(event ops.Event) {
+		lines = append(lines, event.Message)
 	})
 
 	if len(results) != 5 {

@@ -9,6 +9,7 @@ import (
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"github.com/yoru0/maidata/internal/ops"
 	"github.com/yoru0/maidata/internal/pipeline"
 )
 
@@ -19,13 +20,13 @@ const (
 )
 
 type runEvent struct {
-	line    string
-	results []pipeline.Result
-	done    bool
+	progress ops.Event
+	results  []pipeline.Result
+	done     bool
 }
 
 type runMsg struct {
-	lines   []string
+	events  []ops.Event
 	results []pipeline.Result
 	done    bool
 }
@@ -43,7 +44,7 @@ func startRun(steps []pipeline.Step, width, height int) (runState, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	events := make(chan runEvent, runBuffer)
 	go func() {
-		results := pipeline.Run(ctx, steps, func(line string) { events <- runEvent{line: line} })
+		results := pipeline.Run(ctx, steps, func(event ops.Event) { events <- runEvent{progress: event} })
 		events <- runEvent{results: results, done: true}
 	}()
 
@@ -61,7 +62,7 @@ func waitForRun(events <-chan runEvent) tea.Cmd {
 				msg.results = event.results
 				return msg
 			}
-			msg.lines = append(msg.lines, event.line)
+			msg.events = append(msg.events, event.progress)
 			if len(events) == 0 {
 				return msg
 			}
@@ -78,9 +79,10 @@ func (r runState) resize(width, height int) runState {
 func (r runState) apply(msg runMsg) (runState, tea.Cmd) {
 	follow := r.log.AtBottom()
 	r.lines = slices.Clone(r.lines)
-	for _, line := range msg.lines {
-		if strings.HasPrefix(line, errorPrefix) {
-			line = errorStyle.Render(line)
+	for _, event := range msg.events {
+		line := event.Message
+		if event.IsError {
+			line = errorStyle.Render(errorPrefix + line)
 		}
 		r.lines = append(r.lines, line)
 	}

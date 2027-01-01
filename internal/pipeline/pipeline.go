@@ -25,7 +25,7 @@ func Run(ctx context.Context, steps []Step, progress ops.ProgressFunc) []Result 
 			return append(results, Result{Name: step.Name, Err: err})
 		}
 		if progress != nil {
-			progress(fmt.Sprintf("step %d/%d: %s", i+1, len(steps), step.Name))
+			progress(ops.Event{Message: fmt.Sprintf("step %d/%d: %s", i+1, len(steps), step.Name)})
 		}
 		report, err := step.Run(ctx, progress)
 		results = append(results, Result{Name: step.Name, Report: report, Err: err})

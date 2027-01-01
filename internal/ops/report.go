@@ -2,8 +2,6 @@ package ops
 
 import "fmt"
 
-type ProgressFunc func(line string)
-
 type Report struct {
 	Processed int
 	Changed   int
@@ -16,11 +14,7 @@ func (r *Report) Summary() string {
 
 func (r *Report) AddError(progress ProgressFunc, err error) {
 	r.Errors = append(r.Errors, err)
-	emit(progress, "ERROR: "+err.Error())
-}
-
-func emit(progress ProgressFunc, line string) {
 	if progress != nil {
-		progress(line)
+		progress(Event{Message: err.Error(), IsError: true})
 	}
 }

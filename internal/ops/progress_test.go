@@ -16,42 +16,42 @@ func TestSongProgressMessages(t *testing.T) {
 		name    string
 		content string
 		run     func(root string, progress ProgressFunc) (*Report, error)
-		want    string
+		want    Event
 	}{
 		{"filter", "&title=A\n&lv_4=12\n", func(root string, progress ProgressFunc) (*Report, error) {
 			return FilterSongs(context.Background(), root, level14, progress)
-		}, "song: deleted, highest level 12 is below 14"},
+		}, Event{Message: "song: deleted, highest level 12 is below 14"}},
 		{"filter unreadable", "&title=A\n&lv_7=宴\n", func(root string, progress ProgressFunc) (*Report, error) {
 			return FilterSongs(context.Background(), root, level14, progress)
-		}, "ERROR: song: kept: cannot read the level of slots [7]"},
+		}, Event{Message: "song: kept: cannot read the level of slots [7]", IsError: true}},
 		{"strip", "&title=A\n&lv_3=9\n&lv_4=12+\n&lv_5=14\n", func(root string, progress ProgressFunc) (*Report, error) {
 			return StripSlots(context.Background(), root, level14, progress)
-		}, "song: dropped levels 9, 12+"},
+		}, Event{Message: "song: dropped levels 9, 12+"}},
 		{"strip all", "&title=A\n&lv_4=12\n", func(root string, progress ProgressFunc) (*Report, error) {
 			return StripSlots(context.Background(), root, level14, progress)
-		}, "ERROR: song: unchanged: every level is below 14"},
+		}, Event{Message: "song: unchanged: every level is below 14", IsError: true}},
 		{"demo seek", "&title=A\n&demo_len=1\n", func(root string, progress ProgressFunc) (*Report, error) {
 			return RemoveDemoSeek(context.Background(), root, progress)
-		}, "song: removed demo markers"},
+		}, Event{Message: "song: removed demo markers"}},
 		{"constants", "&title=A\n&artist=X\n&lv_5=14\n", func(root string, progress ProgressFunc) (*Report, error) {
 			return AddConstants(context.Background(), root, fakeSource{"A": 14.2}, progress)
-		}, "song: artist is now [14.2] X"},
+		}, Event{Message: "song: artist is now [14.2] X"}},
 		{"constants unknown", "&title=B\n&lv_5=14\n", func(root string, progress ProgressFunc) (*Report, error) {
 			return AddConstants(context.Background(), root, fakeSource{"A": 14.2}, progress)
-		}, `ERROR: song: no constant found for "B" level 14`},
+		}, Event{Message: `song: no constant found for "B" level 14`, IsError: true}},
 		{"validate", "&title=A\n&lv_7=宴\n&lv_4=12\n", func(root string, progress ProgressFunc) (*Report, error) {
 			return Validate(context.Background(), root, progress)
-		}, `ERROR: song: slot 7 has unreadable level "宴"; slot 4 has no notes`},
+		}, Event{Message: `song: slot 7 has unreadable level "宴"; slot 4 has no notes`, IsError: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeSongFile(t, root, "song", tt.content)
-			var lines []string
-			if _, err := tt.run(root, recordLines(&lines)); err != nil {
+			var events []Event
+			if _, err := tt.run(root, recordEvents(&events)); err != nil {
 				t.Fatal(err)
 			}
-			checkLines(t, lines, tt.want)
+			checkEvents(t, events, tt.want)
 		})
 	}
 }
@@ -63,8 +63,8 @@ func TestFileProgressMessages(t *testing.T) {
 	writeFile(t, filepath.Join(root, song, "track.mp4"), "video")
 	pack := filepath.Join(root, OutputDirName, "version.adx")
 
-	var lines []string
-	progress := recordLines(&lines)
+	var events []Event
+	progress := recordEvents(&events)
 	if _, err := DeleteMP4(context.Background(), root, progress); err != nil {
 		t.Fatal(err)
 	}
@@ -87,16 +87,16 @@ func TestFileProgressMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	checkLines(t, lines,
-		"deleted "+filepath.Join(song, "track.mp4"),
-		"created "+pack,
-		"skipped "+pack+" already exists",
-		"extracted version.adx into "+folder,
-		"skipped version.adx: folder "+folder+" already exists",
-		"downloading a.adx (3 MB)",
-		"saved "+filepath.Join(root, "a.adx"),
-		"downloading broken.adx (0 MB)",
-		"ERROR: connection lost",
+	checkEvents(t, events,
+		Event{Message: "deleted " + filepath.Join(song, "track.mp4")},
+		Event{Message: "created " + pack},
+		Event{Message: "skipped " + pack + " already exists"},
+		Event{Message: "extracted version.adx into " + folder},
+		Event{Message: "skipped version.adx: folder " + folder + " already exists"},
+		Event{Message: "downloading a.adx (3 MB)"},
+		Event{Message: "saved " + filepath.Join(root, "a.adx")},
+		Event{Message: "downloading broken.adx (0 MB)"},
+		Event{Message: "connection lost", IsError: true},
 	)
 }
 
@@ -142,13 +142,13 @@ func TestCanceledFileOperationsChangeNothing(t *testing.T) {
 	}
 }
 
-func recordLines(lines *[]string) ProgressFunc {
-	return func(line string) { *lines = append(*lines, line) }
+func recordEvents(events *[]Event) ProgressFunc {
+	return func(event Event) { *events = append(*events, event) }
 }
 
-func checkLines(t *testing.T, got []string, want ...string) {
+func checkEvents(t *testing.T, got []Event, want ...Event) {
 	t.Helper()
 	if !slices.Equal(got, want) {
-		t.Errorf("progress = %q\nwant %q", got, want)
+		t.Errorf("progress = %+v\nwant %+v", got, want)
 	}
 }
