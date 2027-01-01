@@ -57,3 +57,21 @@ func TestScanErrors(t *testing.T) {
 		t.Error("Scan of a file should fail")
 	}
 }
+
+func TestScanIgnoresUnfinishedDownloads(t *testing.T) {
+	root := t.TempDir()
+	incoming := filepath.Join(root, IncomingDirName)
+	song := filepath.Join(incoming, "song")
+	if err := os.MkdirAll(song, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(song, "maidata.txt"), []byte("&title=A\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for dir, want := range map[string]int{root: 0, incoming: 1} {
+		songs, err := Scan(dir)
+		if err != nil || len(songs) != want {
+			t.Errorf("Scan(%s) = %d songs, %v, want %d", dir, len(songs), err, want)
+		}
+	}
+}

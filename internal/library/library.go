@@ -8,7 +8,10 @@ import (
 	"sort"
 )
 
-const MaidataFileName = "maidata.txt"
+const (
+	MaidataFileName = "maidata.txt"
+	IncomingDirName = ".incoming"
+)
 
 type Song struct {
 	Dir         string
@@ -29,6 +32,9 @@ func Scan(root string) ([]Song, error) {
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return fmt.Errorf("walk %s: %w", path, err)
+		}
+		if d.IsDir() && d.Name() == IncomingDirName && path != root {
+			return filepath.SkipDir
 		}
 		if d.IsDir() || d.Name() != MaidataFileName {
 			return nil
