@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,7 +17,7 @@ type songDownload struct {
 	err       error
 }
 
-func downloadSongs(ctx context.Context, client Downloader, songs []RemoteSong, dir string, report *Report, progress ProgressFunc) []RemoteSong {
+func downloadSongs(ctx context.Context, client Downloader, songs []RemoteSong, dir string, report *Report, progress ProgressFunc) ([]RemoteSong, error) {
 	type job struct {
 		download *songDownload
 		file     drive.File
@@ -32,44 +33,56 @@ func downloadSongs(ctx context.Context, client Downloader, songs []RemoteSong, d
 
 	var mu sync.Mutex
 	finished := 0
-	forEachParallel(len(jobs), func(i int) {
+	stopped := forEachParallel(ctx, len(jobs), func(ctx context.Context, i int) error {
 		download := jobs[i].download
 		mu.Lock()
 		skip := download.err != nil
 		mu.Unlock()
-		if skip || ctx.Err() != nil {
-			return
+		if skip {
+			return nil
 		}
 		_, err := client.DownloadFile(ctx, jobs[i].file, filepath.Join(dir, download.song.Name))
 
 		mu.Lock()
 		defer mu.Unlock()
+		if ctx.Err() != nil || errors.Is(err, drive.ErrBlocked) {
+			return err
+		}
 		if err != nil {
 			if download.err == nil {
 				download.err = err
 			}
-			return
+			return nil
 		}
 		download.remaining--
 		if download.remaining == 0 {
 			finished++
 			emit(progress, fmt.Sprintf("downloaded %s (%d of %d)", download.song.Name, finished, len(songs)))
 		}
-	})
-	if ctx.Err() != nil {
 		return nil
+	})
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	var complete []RemoteSong
+	missed := 0
 	for _, download := range downloads {
-		if download.err == nil {
+		switch {
+		case download.err != nil:
+			report.addError(progress, fmt.Errorf("%s: not added: %w", download.song.Name, download.err))
+		case download.remaining > 0:
+			missed++
+		default:
 			complete = append(complete, download.song)
 			continue
 		}
-		report.addError(progress, fmt.Errorf("%s: not added: %w", download.song.Name, download.err))
 		if err := os.RemoveAll(filepath.Join(dir, download.song.Name)); err != nil {
 			report.addError(progress, err)
 		}
 	}
-	return complete
+	if missed > 0 {
+		emit(progress, countSongs(missed)+" not downloaded")
+	}
+	return complete, stopped
 }

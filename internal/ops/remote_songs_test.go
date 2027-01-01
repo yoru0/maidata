@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,8 +27,15 @@ type fakeDrive struct {
 	contents map[string]string
 	delay    time.Duration
 
-	mu   sync.Mutex
-	read []string
+	mu      sync.Mutex
+	read    []string
+	blocks  bool
+	allowed int
+}
+
+func (d *fakeDrive) blockAfter(requests int) {
+	d.blocks = true
+	d.allowed = requests
 }
 
 func (d *fakeDrive) ListFolders(ctx context.Context, ids []string) (map[string][]drive.File, error) {
@@ -48,7 +56,11 @@ func (d *fakeDrive) ReadFile(ctx context.Context, file drive.File) ([]byte, erro
 	time.Sleep(d.delay)
 	d.mu.Lock()
 	d.read = append(d.read, file.ID)
+	blocked := d.blocks && len(d.read) > d.allowed
 	d.mu.Unlock()
+	if blocked {
+		return nil, fmt.Errorf("read %s: %w", file.Name, drive.ErrBlocked)
+	}
 	content, ok := d.contents[file.ID]
 	if !ok {
 		return nil, errors.New("connection lost")

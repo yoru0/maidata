@@ -169,8 +169,11 @@ func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, erro
 		}
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
 		response.Body.Close()
+		if isBlocked(body) {
+			return nil, ErrBlocked
+		}
 		if attempt == maxAttempts || !shouldRetry(response.StatusCode, body) {
-			return nil, fmt.Errorf("unexpected status %s: %s", response.Status, body)
+			return nil, statusError(response.Status, body)
 		}
 		if err := sleep(ctx, retryWait(response.Header, attempt)); err != nil {
 			return nil, err

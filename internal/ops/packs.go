@@ -119,6 +119,9 @@ func downloadPacks(ctx context.Context, client Downloader, files []drive.File, c
 		}
 		emit(progress, fmt.Sprintf("downloading %s (%d MB)", file.Name, file.ByteSize()/1_000_000))
 		path, err := client.DownloadFile(ctx, file, chartsDir)
+		if errors.Is(err, drive.ErrBlocked) {
+			return paths, report, err
+		}
 		if err != nil {
 			report.addError(progress, err)
 			continue

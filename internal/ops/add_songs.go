@@ -54,6 +54,9 @@ func CheckNewSongs(chartsDir string, source SongSource, versions []drive.File, o
 			if ctx.Err() != nil {
 				return report, fmt.Errorf("%s: %w", name, ctx.Err())
 			}
+			if errors.Is(err, drive.ErrBlocked) {
+				return report, fmt.Errorf("%s: %w", version.Name, err)
+			}
 			if err != nil {
 				report.addError(progress, fmt.Errorf("%s: %w", version.Name, err))
 				continue
@@ -131,13 +134,15 @@ func addVersion(ctx context.Context, chartsDir string, client Downloader, versio
 
 	songsDir := filepath.Join(incoming, "songs")
 	start := time.Now()
-	songs := downloadSongs(ctx, client, version.songs, songsDir, report, progress)
-	if err := ctx.Err(); err != nil {
-		return report, err
-	}
+	songs, stopped := downloadSongs(ctx, client, version.songs, songsDir, report, progress)
 	if len(songs) == 0 {
-		return report, nil
+		return report, stopped
 	}
+	defer func() {
+		if err == nil {
+			err = stopped
+		}
+	}()
 	emit(progress, fmt.Sprintf("downloaded %s in %s", countSongs(len(songs)), FormatElapsed(time.Since(start))))
 
 	for _, step := range cleaningSteps(songsDir, options, constants) {

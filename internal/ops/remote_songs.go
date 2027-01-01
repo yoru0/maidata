@@ -96,17 +96,17 @@ func SelectSongs(ctx context.Context, source SongSource, songs []RemoteSong, opt
 		err  error
 	}
 	downloads := make([]download, len(songs))
-	forEachParallel(len(songs), func(i int) {
+	report := &Report{}
+	err := forEachParallel(ctx, len(songs), func(ctx context.Context, i int) error {
 		file, ok := songs[i].maidata()
 		if !ok {
 			downloads[i].err = fmt.Errorf("no %s found", library.MaidataFileName)
-			return
+			return nil
 		}
 		downloads[i].data, downloads[i].err = source.ReadFile(ctx, file)
+		return downloads[i].err
 	})
-
-	report := &Report{}
-	if err := ctx.Err(); err != nil {
+	if err != nil {
 		return nil, report, err
 	}
 	var kept []RemoteSong
