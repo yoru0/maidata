@@ -1,4 +1,4 @@
-package pipeline
+package ops
 
 import (
 	"context"
@@ -6,23 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/yoru0/maidata/internal/chart"
-	"github.com/yoru0/maidata/internal/ops"
 )
 
-type constantSource float64
-
-func (s constantSource) Constant(string, chart.Level) (float64, bool) {
-	return float64(s), true
-}
-
 func step(name string, err error, ran *[]string) Step {
-	return Step{Name: name, Run: func(context.Context, ops.ProgressFunc) (*ops.Report, error) {
+	return Step{Name: name, Run: func(context.Context, ProgressFunc) (*Report, error) {
 		*ran = append(*ran, name)
-		return &ops.Report{}, err
+		return &Report{}, err
 	}}
 }
 
@@ -68,11 +60,9 @@ func TestClean(t *testing.T) {
 		}
 	}
 
-	fetch := func(context.Context) (ops.ConstantSource, error) { return constantSource(14.2), nil }
-	var lines []string
-	results := Run(context.Background(), Clean(root, chart.Level{Base: 14}, fetch), func(event ops.Event) {
-		lines = append(lines, event.Message)
-	})
+	fetch := fetchFrom(fakeSource{"High": 14.2})
+	var events []Event
+	results := Run(context.Background(), Clean(root, chart.Level{Base: 14}, fetch), recordEvents(&events))
 
 	if len(results) != 5 {
 		t.Fatalf("got %d results, want 5", len(results))
@@ -94,16 +84,50 @@ func TestClean(t *testing.T) {
 			t.Errorf("%s should be gone", gone)
 		}
 	}
-	if !strings.Contains(strings.Join(lines, "\n"), "step 5/5: add constants") {
-		t.Errorf("progress is missing the step header: %v", lines)
+	if !slices.Contains(events, Event{Message: "step 5/5: add constants"}) {
+		t.Errorf("progress is missing the step header: %v", events)
 	}
 }
 
 func TestConstantsStepReportsFetchFailure(t *testing.T) {
 	offline := errors.New("offline")
-	fetch := func(context.Context) (ops.ConstantSource, error) { return nil, offline }
+	fetch := func(context.Context) (ConstantSource, error) { return nil, offline }
 	results := Run(context.Background(), []Step{AddConstants(t.TempDir(), fetch)}, nil)
 	if !errors.Is(results[0].Err, offline) {
 		t.Errorf("err = %v, want offline", results[0].Err)
+	}
+}
+
+func TestOnlyDeletingStepsAreMarked(t *testing.T) {
+	root := t.TempDir()
+	fetch := fetchFrom(fakeSource{})
+	steps := []Step{
+		FilterSongs(root, level14),
+		StripSlots(root, level14),
+		DeleteMP4(root),
+		RemoveDemoSeek(root),
+		AddConstants(root, fetch),
+		Validate(root),
+		ExtractArchives(root),
+		PackFolders(root),
+	}
+	steps = append(steps, Download(root, fakeDownloader{}, nil, true)...)
+
+	var names, deleting []string
+	for _, s := range steps {
+		names = append(names, s.Name)
+		if s.Deletes {
+			deleting = append(deleting, s.Name)
+		}
+	}
+	wantNames := []string{
+		"filter songs", "strip slots", "delete mp4", "remove demo seek", "add constants",
+		"validate", "extract", "pack", "download", "extract",
+	}
+	if !slices.Equal(names, wantNames) {
+		t.Errorf("names = %q, want %q", names, wantNames)
+	}
+	if want := []string{"filter songs", "strip slots", "delete mp4"}; !slices.Equal(deleting, want) {
+		t.Errorf("deleting steps = %q, want %q", deleting, want)
 	}
 }

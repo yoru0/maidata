@@ -11,13 +11,16 @@ import (
 	"github.com/yoru0/maidata/internal/library"
 )
 
-func Validate(ctx context.Context, chartsDir string, progress ProgressFunc) (*Report, error) {
-	return forEachSong(ctx, chartsDir, "validate", progress, func(_ library.Song, c *chart.Chart) (string, error) {
-		if problems := findProblems(c); len(problems) > 0 {
-			return "", errors.New(strings.Join(problems, "; "))
-		}
-		return "", nil
-	})
+func Validate(chartsDir string) Step {
+	const name = "validate"
+	return Step{Name: name, Run: func(ctx context.Context, progress ProgressFunc) (*Report, error) {
+		return forEachSong(ctx, chartsDir, name, progress, func(_ library.Song, c *chart.Chart) (string, error) {
+			if problems := findProblems(c); len(problems) > 0 {
+				return "", errors.New(strings.Join(problems, "; "))
+			}
+			return "", nil
+		})
+	}}
 }
 
 func findProblems(c *chart.Chart) []string {

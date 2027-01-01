@@ -15,40 +15,24 @@ func TestSongProgressMessages(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string
-		run     func(root string, progress ProgressFunc) (*Report, error)
+		step    func(root string) Step
 		want    Event
 	}{
-		{"filter", "&title=A\n&lv_4=12\n", func(root string, progress ProgressFunc) (*Report, error) {
-			return FilterSongs(context.Background(), root, level14, progress)
-		}, Event{Message: "song: deleted, highest level 12 is below 14"}},
-		{"filter unreadable", "&title=A\n&lv_7=宴\n", func(root string, progress ProgressFunc) (*Report, error) {
-			return FilterSongs(context.Background(), root, level14, progress)
-		}, Event{Message: "song: kept: cannot read the level of slots [7]", IsError: true}},
-		{"strip", "&title=A\n&lv_3=9\n&lv_4=12+\n&lv_5=14\n", func(root string, progress ProgressFunc) (*Report, error) {
-			return StripSlots(context.Background(), root, level14, progress)
-		}, Event{Message: "song: dropped levels 9, 12+"}},
-		{"strip all", "&title=A\n&lv_4=12\n", func(root string, progress ProgressFunc) (*Report, error) {
-			return StripSlots(context.Background(), root, level14, progress)
-		}, Event{Message: "song: unchanged: every level is below 14", IsError: true}},
-		{"demo seek", "&title=A\n&demo_len=1\n", func(root string, progress ProgressFunc) (*Report, error) {
-			return RemoveDemoSeek(context.Background(), root, progress)
-		}, Event{Message: "song: removed demo markers"}},
-		{"constants", "&title=A\n&artist=X\n&lv_5=14\n", func(root string, progress ProgressFunc) (*Report, error) {
-			return AddConstants(context.Background(), root, fakeSource{"A": 14.2}, progress)
-		}, Event{Message: "song: artist is now [14.2] X"}},
-		{"constants unknown", "&title=B\n&lv_5=14\n", func(root string, progress ProgressFunc) (*Report, error) {
-			return AddConstants(context.Background(), root, fakeSource{"A": 14.2}, progress)
-		}, Event{Message: `song: no constant found for "B" level 14`, IsError: true}},
-		{"validate", "&title=A\n&lv_7=宴\n&lv_4=12\n", func(root string, progress ProgressFunc) (*Report, error) {
-			return Validate(context.Background(), root, progress)
-		}, Event{Message: `song: slot 7 has unreadable level "宴"; slot 4 has no notes`, IsError: true}},
+		{"filter", "&title=A\n&lv_4=12\n", func(root string) Step { return FilterSongs(root, level14) }, Event{Message: "song: deleted, highest level 12 is below 14"}},
+		{"filter unreadable", "&title=A\n&lv_7=宴\n", func(root string) Step { return FilterSongs(root, level14) }, Event{Message: "song: kept: cannot read the level of slots [7]", IsError: true}},
+		{"strip", "&title=A\n&lv_3=9\n&lv_4=12+\n&lv_5=14\n", func(root string) Step { return StripSlots(root, level14) }, Event{Message: "song: dropped levels 9, 12+"}},
+		{"strip all", "&title=A\n&lv_4=12\n", func(root string) Step { return StripSlots(root, level14) }, Event{Message: "song: unchanged: every level is below 14", IsError: true}},
+		{"demo seek", "&title=A\n&demo_len=1\n", func(root string) Step { return RemoveDemoSeek(root) }, Event{Message: "song: removed demo markers"}},
+		{"constants", "&title=A\n&artist=X\n&lv_5=14\n", func(root string) Step { return AddConstants(root, fetchFrom(fakeSource{"A": 14.2})) }, Event{Message: "song: artist is now [14.2] X"}},
+		{"constants unknown", "&title=B\n&lv_5=14\n", func(root string) Step { return AddConstants(root, fetchFrom(fakeSource{"A": 14.2})) }, Event{Message: `song: no constant found for "B" level 14`, IsError: true}},
+		{"validate", "&title=A\n&lv_7=宴\n&lv_4=12\n", func(root string) Step { return Validate(root) }, Event{Message: `song: slot 7 has unreadable level "宴"; slot 4 has no notes`, IsError: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeSongFile(t, root, "song", tt.content)
 			var events []Event
-			if _, err := tt.run(root, recordEvents(&events)); err != nil {
+			if _, err := tt.step(root).Run(context.Background(), recordEvents(&events)); err != nil {
 				t.Fatal(err)
 			}
 			checkEvents(t, events, tt.want)
@@ -65,11 +49,11 @@ func TestFileProgressMessages(t *testing.T) {
 
 	var events []Event
 	progress := recordEvents(&events)
-	if _, err := DeleteMP4(context.Background(), root, progress); err != nil {
+	if _, err := DeleteMP4(root).Run(context.Background(), progress); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := PackFolders(context.Background(), root, progress); err != nil {
+		if _, err := PackFolders(root).Run(context.Background(), progress); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -78,12 +62,12 @@ func TestFileProgressMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := ExtractFiles(context.Background(), []string{pack}, root, progress); err != nil {
+		if _, err := extractFiles(context.Background(), []string{pack}, root, progress); err != nil {
 			t.Fatal(err)
 		}
 	}
 	files := []drive.File{{Name: "a.adx", Size: "3000000"}, {Name: "broken.adx"}}
-	if _, _, err := DownloadPacks(context.Background(), fakeDownloader{}, files, root, progress); err != nil {
+	if _, _, err := downloadPacks(context.Background(), fakeDownloader{}, files, root, progress); err != nil {
 		t.Fatal(err)
 	}
 
@@ -110,7 +94,7 @@ func TestReportSummary(t *testing.T) {
 func TestStripSlotsKeepsUnreadableSlots(t *testing.T) {
 	root := t.TempDir()
 	path := writeSongFile(t, root, "song", "&title=A\n&lv_4=12\n&lv_7=宴\n")
-	report, err := StripSlots(context.Background(), root, level14, nil)
+	report, err := StripSlots(root, level14).Run(context.Background(), nil)
 	checkReport(t, report, err, 1, 1, 0)
 	if got, want := readFile(t, path), "&title=A\n&lv_7=宴\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
@@ -125,17 +109,17 @@ func TestCanceledFileOperationsChangeNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if _, err := DeleteMP4(ctx, root, nil); !errors.Is(err, context.Canceled) {
+	if _, err := DeleteMP4(root).Run(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("DeleteMP4 err = %v, want canceled", err)
 	}
-	if _, err := PackFolders(ctx, root, nil); !errors.Is(err, context.Canceled) {
+	if _, err := PackFolders(root).Run(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("PackFolders err = %v, want canceled", err)
 	}
-	if _, err := ExtractFiles(ctx, []string{"pack.adx"}, root, nil); !errors.Is(err, context.Canceled) {
-		t.Errorf("ExtractFiles err = %v, want canceled", err)
+	if _, err := extractFiles(ctx, []string{"pack.adx"}, root, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("extractFiles err = %v, want canceled", err)
 	}
-	if _, _, err := DownloadPacks(ctx, fakeDownloader{}, []drive.File{{Name: "a.adx"}}, root, nil); !errors.Is(err, context.Canceled) {
-		t.Errorf("DownloadPacks err = %v, want canceled", err)
+	if _, _, err := downloadPacks(ctx, fakeDownloader{}, []drive.File{{Name: "a.adx"}}, root, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("downloadPacks err = %v, want canceled", err)
 	}
 	if !exists(video) || exists(filepath.Join(root, OutputDirName)) {
 		t.Error("a canceled run must not delete videos or create packs")

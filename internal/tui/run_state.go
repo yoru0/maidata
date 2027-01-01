@@ -10,7 +10,6 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/yoru0/maidata/internal/ops"
-	"github.com/yoru0/maidata/internal/pipeline"
 )
 
 const (
@@ -21,13 +20,13 @@ const (
 
 type runEvent struct {
 	progress ops.Event
-	results  []pipeline.Result
+	results  []ops.Result
 	done     bool
 }
 
 type runMsg struct {
 	events  []ops.Event
-	results []pipeline.Result
+	results []ops.Result
 	done    bool
 }
 
@@ -40,11 +39,11 @@ type runState struct {
 	done      bool
 }
 
-func startRun(steps []pipeline.Step, width, height int) (runState, tea.Cmd) {
+func startRun(steps []ops.Step, width, height int) (runState, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	events := make(chan runEvent, runBuffer)
 	go func() {
-		results := pipeline.Run(ctx, steps, func(event ops.Event) { events <- runEvent{progress: event} })
+		results := ops.Run(ctx, steps, func(event ops.Event) { events <- runEvent{progress: event} })
 		events <- runEvent{results: results, done: true}
 	}()
 
@@ -121,7 +120,7 @@ func (r runState) view() string {
 	return titleStyle.Render(title) + "\n\n" + r.log.View() + "\n\n" + helpStyle.Render(help)
 }
 
-func resultLine(result pipeline.Result) string {
+func resultLine(result ops.Result) string {
 	summary := ""
 	if result.Report != nil {
 		summary = result.Report.Summary()

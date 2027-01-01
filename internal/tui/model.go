@@ -10,7 +10,7 @@ import (
 	"github.com/yoru0/maidata/internal/config"
 	"github.com/yoru0/maidata/internal/drive"
 	"github.com/yoru0/maidata/internal/library"
-	"github.com/yoru0/maidata/internal/pipeline"
+	"github.com/yoru0/maidata/internal/ops"
 )
 
 type screen int
@@ -172,7 +172,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		if confirmed {
 			extract := m.action == actionDownloadExtract
-			return m.startSteps(pipeline.Download(m.cfg.ChartsDir, m.client, m.picker.selected(), extract))
+			return m.startSteps(ops.Download(m.cfg.ChartsDir, m.client, m.picker.selected(), extract))
 		}
 	case screenRunning:
 		return m.handleRunKey(msg)
@@ -277,7 +277,7 @@ func (m Model) confirmOrStart() (tea.Model, tea.Cmd) {
 	return m.startSteps(stepsFor(m.action, m.cfg.ChartsDir, m.minimum))
 }
 
-func (m Model) startSteps(steps []pipeline.Step) (tea.Model, tea.Cmd) {
+func (m Model) startSteps(steps []ops.Step) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.run, cmd = startRun(steps, m.width, m.height)
 	m.screen = screenRunning

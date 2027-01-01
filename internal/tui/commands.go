@@ -10,7 +10,6 @@ import (
 	"github.com/yoru0/maidata/internal/drive"
 	"github.com/yoru0/maidata/internal/library"
 	"github.com/yoru0/maidata/internal/ops"
-	"github.com/yoru0/maidata/internal/pipeline"
 	"github.com/yoru0/maidata/internal/zetaraku"
 )
 
@@ -21,26 +20,26 @@ type loadedMsg struct {
 	err     error
 }
 
-func stepsFor(a action, chartsDir string, minimum chart.Level) []pipeline.Step {
+func stepsFor(a action, chartsDir string, minimum chart.Level) []ops.Step {
 	switch a {
 	case actionClean:
-		return pipeline.Clean(chartsDir, minimum, fetchConstants)
+		return ops.Clean(chartsDir, minimum, fetchConstants)
 	case actionExtract:
-		return []pipeline.Step{pipeline.Extract(chartsDir)}
+		return []ops.Step{ops.ExtractArchives(chartsDir)}
 	case actionPack:
-		return []pipeline.Step{pipeline.Pack(chartsDir)}
+		return []ops.Step{ops.PackFolders(chartsDir)}
 	case actionFilter:
-		return []pipeline.Step{pipeline.FilterSongs(chartsDir, minimum)}
+		return []ops.Step{ops.FilterSongs(chartsDir, minimum)}
 	case actionDeleteMP4:
-		return []pipeline.Step{pipeline.DeleteMP4(chartsDir)}
+		return []ops.Step{ops.DeleteMP4(chartsDir)}
 	case actionDemoSeek:
-		return []pipeline.Step{pipeline.RemoveDemoSeek(chartsDir)}
+		return []ops.Step{ops.RemoveDemoSeek(chartsDir)}
 	case actionStrip:
-		return []pipeline.Step{pipeline.StripSlots(chartsDir, minimum)}
+		return []ops.Step{ops.StripSlots(chartsDir, minimum)}
 	case actionConstants:
-		return []pipeline.Step{pipeline.AddConstants(chartsDir, fetchConstants)}
+		return []ops.Step{ops.AddConstants(chartsDir, fetchConstants)}
 	case actionValidate:
-		return []pipeline.Step{pipeline.Validate(chartsDir)}
+		return []ops.Step{ops.Validate(chartsDir)}
 	}
 	return nil
 }

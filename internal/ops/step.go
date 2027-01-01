@@ -1,32 +1,29 @@
-package pipeline
+package ops
 
 import (
 	"context"
 	"fmt"
-
-	"github.com/yoru0/maidata/internal/ops"
 )
 
 type Step struct {
-	Name string
-	Run  func(ctx context.Context, progress ops.ProgressFunc) (*ops.Report, error)
+	Name    string
+	Deletes bool
+	Run     func(ctx context.Context, progress ProgressFunc) (*Report, error)
 }
 
 type Result struct {
 	Name   string
-	Report *ops.Report
+	Report *Report
 	Err    error
 }
 
-func Run(ctx context.Context, steps []Step, progress ops.ProgressFunc) []Result {
+func Run(ctx context.Context, steps []Step, progress ProgressFunc) []Result {
 	var results []Result
 	for i, step := range steps {
 		if err := ctx.Err(); err != nil {
 			return append(results, Result{Name: step.Name, Err: err})
 		}
-		if progress != nil {
-			progress(ops.Event{Message: fmt.Sprintf("step %d/%d: %s", i+1, len(steps), step.Name)})
-		}
+		emit(progress, fmt.Sprintf("step %d/%d: %s", i+1, len(steps), step.Name))
 		report, err := step.Run(ctx, progress)
 		results = append(results, Result{Name: step.Name, Report: report, Err: err})
 		if err != nil {

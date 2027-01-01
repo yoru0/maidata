@@ -20,6 +20,10 @@ func (s fakeSource) Constant(title string, _ chart.Level) (float64, bool) {
 	return c, ok
 }
 
+func fetchFrom(source ConstantSource) FetchConstants {
+	return func(context.Context) (ConstantSource, error) { return source, nil }
+}
+
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -80,7 +84,7 @@ func TestFilterSongs(t *testing.T) {
 		writeSongFile(t, root, song.name, song.content)
 	}
 
-	report, err := FilterSongs(context.Background(), root, level14, nil)
+	report, err := FilterSongs(root, level14).Run(context.Background(), nil)
 	checkReport(t, report, err, 6, 2, 3)
 	for _, song := range songs {
 		if got := exists(filepath.Join(root, song.name)); got != song.kept {
@@ -95,7 +99,7 @@ func TestFilterSongsNeverDeletesTheLibraryOrOtherSongs(t *testing.T) {
 	writeSongFile(t, root, "version", "&title=Stray\n&lv_4=1\n")
 	high := writeSongFile(t, root, "version/high", "&title=High\n&lv_5=14\n")
 
-	report, err := FilterSongs(context.Background(), root, level14, nil)
+	report, err := FilterSongs(root, level14).Run(context.Background(), nil)
 	checkReport(t, report, err, 3, 0, 2)
 	if !exists(high) {
 		t.Error("a song nested under a deleted folder must survive")
@@ -107,7 +111,7 @@ func TestStripSlots(t *testing.T) {
 	mixed := writeSongFile(t, root, "mixed", "&title=A\r\n&lv_3=10\r\n&lv_5=14\r\n&des_3=X\r\n&inote_3=1,\r\nE\r\n&inote_5=2,\r\nE")
 	low := writeSongFile(t, root, "low", "&title=A\n&lv_3=10\n&inote_3=1,\n")
 
-	report, err := StripSlots(context.Background(), root, level14, nil)
+	report, err := StripSlots(root, level14).Run(context.Background(), nil)
 	checkReport(t, report, err, 2, 1, 1)
 	if got, want := readFile(t, mixed), "&title=A\r\n&lv_5=14\r\n&inote_5=2,\r\nE"; got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
@@ -122,7 +126,7 @@ func TestRemoveDemoSeek(t *testing.T) {
 	marked := writeSongFile(t, root, "marked", "&title=A\n&demo_seek=1\n&demo_len=19\n&lv_4=12\n")
 	writeSongFile(t, root, "clean", "&title=B\n&lv_4=12\n")
 
-	report, err := RemoveDemoSeek(context.Background(), root, nil)
+	report, err := RemoveDemoSeek(root).Run(context.Background(), nil)
 	checkReport(t, report, err, 2, 1, 0)
 	if got, want := readFile(t, marked), "&title=A\n&lv_4=12\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
@@ -140,7 +144,7 @@ func TestDeleteMP4(t *testing.T) {
 	writeFile(t, video, "video")
 	writeFile(t, audio, "audio")
 
-	report, err := DeleteMP4(context.Background(), root, nil)
+	report, err := DeleteMP4(root).Run(context.Background(), nil)
 	checkReport(t, report, err, 1, 1, 0)
 	if exists(video) || !exists(audio) {
 		t.Errorf("video exists = %t, audio exists = %t", exists(video), exists(audio))
@@ -155,7 +159,7 @@ func TestAddConstants(t *testing.T) {
 	writeSongFile(t, root, "kanji", "&title=Known\n&artist=X\n&lv_7=宴\n")
 
 	source := fakeSource{"Known": 14.2}
-	report, err := AddConstants(context.Background(), root, source, nil)
+	report, err := AddConstants(root, fetchFrom(source)).Run(context.Background(), nil)
 	checkReport(t, report, err, 4, 2, 2)
 	if got := readFile(t, known); !strings.Contains(got, "&artist=[14.2] [ABC] Band\n") {
 		t.Errorf("known: %q", got)
@@ -164,7 +168,7 @@ func TestAddConstants(t *testing.T) {
 		t.Errorf("stale: %q", got)
 	}
 
-	report, err = AddConstants(context.Background(), root, source, nil)
+	report, err = AddConstants(root, fetchFrom(source)).Run(context.Background(), nil)
 	checkReport(t, report, err, 4, 0, 2)
 }
 
@@ -177,7 +181,7 @@ func TestValidate(t *testing.T) {
 	writeSongFile(t, root, "kanji", "&title=A\n&lv_7=宴\n&inote_7=1,\n")
 	writeSongFile(t, root, "no levels", "&title=A\n")
 
-	report, err := Validate(context.Background(), root, nil)
+	report, err := Validate(root).Run(context.Background(), nil)
 	checkReport(t, report, err, 6, 0, 5)
 }
 
@@ -187,7 +191,7 @@ func TestCanceledOperationStopsBeforeChanges(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if _, err := FilterSongs(ctx, root, level14, nil); !errors.Is(err, context.Canceled) {
+	if _, err := FilterSongs(root, level14).Run(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want canceled", err)
 	}
 	if !exists(path) {
@@ -197,10 +201,10 @@ func TestCanceledOperationStopsBeforeChanges(t *testing.T) {
 
 func TestOperationOnMissingFolder(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
-	if _, err := Validate(context.Background(), missing, nil); err == nil {
+	if _, err := Validate(missing).Run(context.Background(), nil); err == nil {
 		t.Error("Validate should fail on a missing folder")
 	}
-	if _, err := DeleteMP4(context.Background(), missing, nil); err == nil {
+	if _, err := DeleteMP4(missing).Run(context.Background(), nil); err == nil {
 		t.Error("DeleteMP4 should fail on a missing folder")
 	}
 }
