@@ -60,33 +60,15 @@ func (c *Client) ListFolder(ctx context.Context, folderID string) ([]File, error
 		return nil, fmt.Errorf("drive: %q is not a folder ID", folderID)
 	}
 
-	var files []File
-	pageToken := ""
-	for {
-		query := url.Values{
-			"q":        {fmt.Sprintf("'%s' in parents and trashed = false", folderID)},
-			"fields":   {"nextPageToken, files(id, name, mimeType, size)"},
-			"pageSize": {strconv.Itoa(listPageSize)},
-		}
-		if pageToken != "" {
-			query.Set("pageToken", pageToken)
-		}
-
-		var page struct {
-			NextPageToken string `json:"nextPageToken"`
-			Files         []File `json:"files"`
-		}
-
-		if err := c.getJSON(ctx, c.baseURL+"/files?"+query.Encode(), &page); err != nil {
-			return nil, fmt.Errorf("drive: list folder %s: %w", folderID, err)
-		}
-
-		files = append(files, page.Files...)
-		if page.NextPageToken == "" {
-			return files, nil
-		}
-		pageToken = page.NextPageToken
+	listed, err := c.search(ctx, inFolder(folderID))
+	if err != nil {
+		return nil, fmt.Errorf("drive: list folder %s: %w", folderID, err)
 	}
+	files := make([]File, len(listed))
+	for i, file := range listed {
+		files[i] = file.File
+	}
+	return files, nil
 }
 
 func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (string, error) {
@@ -119,6 +101,35 @@ func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (s
 	}
 
 	return dest, nil
+}
+
+func (c *Client) search(ctx context.Context, folders string) ([]listedFile, error) {
+	var files []listedFile
+	pageToken := ""
+	for {
+		query := url.Values{
+			"q":        {fmt.Sprintf("(%s) and trashed = false", folders)},
+			"fields":   {"nextPageToken, files(id, name, mimeType, size, parents)"},
+			"pageSize": {strconv.Itoa(listPageSize)},
+		}
+		if pageToken != "" {
+			query.Set("pageToken", pageToken)
+		}
+
+		var page struct {
+			NextPageToken string       `json:"nextPageToken"`
+			Files         []listedFile `json:"files"`
+		}
+		if err := c.getJSON(ctx, c.baseURL+"/files?"+query.Encode(), &page); err != nil {
+			return nil, err
+		}
+
+		files = append(files, page.Files...)
+		if page.NextPageToken == "" {
+			return files, nil
+		}
+		pageToken = page.NextPageToken
+	}
 }
 
 func (c *Client) getJSON(ctx context.Context, endpoint string, v any) error {
