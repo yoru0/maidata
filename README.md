@@ -83,6 +83,7 @@ Each step maps to a menu operation above; the pipeline just chains them.
 
 - Operations that delete something ask for confirmation first.
 - A song with a level the tool cannot read, such as `宴`, is never deleted. It is reported instead.
+- Downloading skips a pack when a file with the same name is already in the charts folder.
 - Extracting skips a pack when its folder already exists, so cleaned songs are not overwritten.
 - `esc` cancels a running operation after the current item.
 

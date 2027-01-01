@@ -106,6 +106,17 @@ func downloadPacks(ctx context.Context, client Downloader, files []drive.File, c
 			return paths, report, fmt.Errorf("%s: %w", downloadName, err)
 		}
 		report.Processed++
+		dest := filepath.Join(chartsDir, filepath.Base(file.Name))
+		_, err := os.Stat(dest)
+		if err == nil {
+			paths = append(paths, dest)
+			emit(progress, "skipped "+dest+" already exists")
+			continue
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			report.addError(progress, err)
+			continue
+		}
 		emit(progress, fmt.Sprintf("downloading %s (%d MB)", file.Name, file.ByteSize()/1_000_000))
 		path, err := client.DownloadFile(ctx, file, chartsDir)
 		if err != nil {

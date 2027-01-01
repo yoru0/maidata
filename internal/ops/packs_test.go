@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -109,6 +110,32 @@ func TestDownloadExtractsOnlyTheNewPacks(t *testing.T) {
 	}
 	if exists(filepath.Join(root, "old")) {
 		t.Error("a pack that was already there should stay packed")
+	}
+}
+
+func TestDownloadSkipsPacksAlreadyInTheFolder(t *testing.T) {
+	root := t.TempDir()
+	owned := filepath.Join(root, "owned.adx")
+	original := readFile(t, buildPack(t, "owned"))
+	writeFile(t, owned, original)
+	var messages []string
+	progress := func(event Event) { messages = append(messages, event.Message) }
+
+	client := copyDownloader{source: buildPack(t, "other")}
+	results := Run(context.Background(), Download(root, client, []drive.File{{Name: "owned.adx"}}, true), progress)
+	if len(results) != 2 {
+		t.Fatalf("results = %+v, want download then extract", results)
+	}
+	checkReport(t, results[0].Report, results[0].Err, 1, 0, 0)
+	checkReport(t, results[1].Report, results[1].Err, 1, 1, 0)
+	if readFile(t, owned) != original {
+		t.Error("the local pack should not be replaced")
+	}
+	if want := "skipped " + owned + " already exists"; !slices.Contains(messages, want) {
+		t.Errorf("messages = %q, want %q", messages, want)
+	}
+	if !exists(filepath.Join(root, "owned", "maidata.txt")) {
+		t.Error("the local pack should be extracted")
 	}
 }
 
