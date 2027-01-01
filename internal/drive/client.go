@@ -163,14 +163,21 @@ func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, erro
 		return nil, err
 	}
 	request.Header.Set("X-Goog-Api-Key", c.apiKey)
-	response, err := c.httpClient.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	if response.StatusCode != http.StatusOK {
-		defer response.Body.Close()
+	for attempt := 1; ; attempt++ {
+		response, err := c.httpClient.Do(request)
+		if err != nil {
+			return nil, err
+		}
+		if response.StatusCode == http.StatusOK {
+			return response, nil
+		}
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-		return nil, fmt.Errorf("unexpected status %s: %s", response.Status, body)
+		response.Body.Close()
+		if attempt == maxAttempts || !shouldRetry(response.StatusCode, body) {
+			return nil, fmt.Errorf("unexpected status %s: %s", response.Status, body)
+		}
+		if err := sleep(ctx, retryWait(response.Header, attempt)); err != nil {
+			return nil, err
+		}
 	}
-	return response, nil
 }
