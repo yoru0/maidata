@@ -104,13 +104,10 @@ func planVersion(ctx context.Context, chartsDir string, source SongSource, versi
 	if err != nil {
 		return nil, err
 	}
-	if options.RemoveSongs {
-		kept, selected, err := SelectSongs(ctx, source, songs, options.Minimum, progress)
-		report.Errors = append(report.Errors, selected.Errors...)
-		if err != nil {
-			return nil, err
-		}
-		songs = kept
+	songs, selected, err := SelectSongs(ctx, source, songs, options, progress)
+	report.Errors = append(report.Errors, selected.Errors...)
+	if err != nil {
+		return nil, err
 	}
 	if options.DeleteMP4 {
 		for i, song := range songs {

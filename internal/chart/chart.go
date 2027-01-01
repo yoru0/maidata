@@ -7,7 +7,10 @@ import (
 	"strings"
 )
 
-const MaxSlots = 9
+const (
+	MaxSlots  = 9
+	utageSlot = 7
+)
 
 type Field struct {
 	Key   string
@@ -96,6 +99,16 @@ func (c *Chart) GetUnreadableSlots() []int {
 		}
 	}
 	return slots
+}
+
+func (c *Chart) IsUtage() bool {
+	for n := 1; n <= MaxSlots; n++ {
+		raw, _ := c.Get(slotKey("lv", n))
+		if hasLevel := strings.TrimSpace(raw) != ""; hasLevel != (n == utageSlot) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Chart) GetMaxLevel() (Level, bool) {

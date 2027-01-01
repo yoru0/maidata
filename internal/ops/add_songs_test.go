@@ -239,3 +239,15 @@ func expectNoLeftovers(t *testing.T, root string) {
 		t.Errorf("unfinished downloads should be cleared: %v", err)
 	}
 }
+
+func TestCheckNewSongsSkipsUtageWithoutOptions(t *testing.T) {
+	source := newFakeDrive()
+	source.addSong("v1", "low", "&title=A\n&lv_5=1\n")
+	source.addSong("v1", "utage", "&title=A\n&lv_7=宴\n")
+	var plan AddPlan
+	report, err := CheckNewSongs(t.TempDir(), source, []drive.File{version1}, AddOptions{}, &plan).Run(t.Context(), nil)
+	checkReport(t, report, err, 2, 0, 0)
+	if len(plan.versions) != 1 || !slices.Equal(songNames(plan.versions[0].songs), []string{"low"}) {
+		t.Errorf("plan = %v, want only low", plan.versions)
+	}
+}

@@ -90,7 +90,7 @@ func FindMissingSongs(ctx context.Context, source SongSource, chartsDir string, 
 	return songs, report, nil
 }
 
-func SelectSongs(ctx context.Context, source SongSource, songs []RemoteSong, minimum chart.Level, progress ProgressFunc) ([]RemoteSong, *Report, error) {
+func SelectSongs(ctx context.Context, source SongSource, songs []RemoteSong, options AddOptions, progress ProgressFunc) ([]RemoteSong, *Report, error) {
 	type download struct {
 		data []byte
 		err  error
@@ -116,12 +116,12 @@ func SelectSongs(ctx context.Context, source SongSource, songs []RemoteSong, min
 			report.addError(progress, fmt.Errorf("%s: %w", song.Name, err))
 			continue
 		}
-		highest, below, err := checkLevel(downloads[i].data, minimum)
+		reason, err := skipReason(downloads[i].data, options)
 		if err != nil {
 			report.addError(progress, fmt.Errorf("%s: %w", song.Name, err))
 		}
-		if below {
-			emit(progress, fmt.Sprintf("skipped %s: highest level %s is below %s", song.Name, highest, minimum))
+		if reason != "" {
+			emit(progress, fmt.Sprintf("skipped %s: %s", song.Name, reason))
 			continue
 		}
 		report.Changed++
@@ -168,12 +168,22 @@ func (s RemoteSong) maidata() (drive.File, bool) {
 	return s.Files[i], true
 }
 
-func checkLevel(data []byte, minimum chart.Level) (highest chart.Level, below bool, err error) {
+func skipReason(data []byte, options AddOptions) (string, error) {
 	c, err := chart.Parse(data)
 	if err != nil {
-		return highest, false, fmt.Errorf("kept: %w", err)
+		return "", fmt.Errorf("kept: %w", err)
 	}
-	return belowMinimum(c, minimum)
+	if c.IsUtage() {
+		return "utage song", nil
+	}
+	if !options.RemoveSongs {
+		return "", nil
+	}
+	highest, below, err := belowMinimum(c, options.Minimum)
+	if err != nil || !below {
+		return "", err
+	}
+	return fmt.Sprintf("highest level %s is below %s", highest, options.Minimum), nil
 }
 
 func ownedSongs(chartsDir, version string) (map[string]bool, error) {

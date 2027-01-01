@@ -74,3 +74,25 @@ func TestParseLevelFullWidth(t *testing.T) {
 		t.Errorf("ParseLevel = %s, %v, want 13+", got, err)
 	}
 }
+
+func TestIsUtage(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+		want bool
+	}{
+		{"kanji in slot 7", "&lv_5=\n&lv_7=宴\n", true},
+		{"number in slot 7", "&lv_7=14\n", true},
+		{"slot 7 and a normal slot", "&lv_5=14\n&lv_7=宴\n", false},
+		{"kanji in a normal slot", "&lv_5=宴\n", false},
+		{"empty slot 7", "&lv_7=\n", false},
+		{"no levels", "&title=A\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := mustParse(t, tt.data).IsUtage(); got != tt.want {
+				t.Errorf("IsUtage() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

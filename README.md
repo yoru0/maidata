@@ -75,6 +75,7 @@ The TUI is a menu of batch operations over the `charts/` library:
 Each version is finished before the next one starts:
 
 - Songs you already have are never changed. A song you deleted comes back if it meets the level.
+- Utage songs, whose only level is in slot 7, are never added. Ones you already have stay.
 - A song is added only when all its files have arrived. Failed songs are listed and tried again next time.
 - If a version exists only as a pack in `charts/output/`, the pack is extracted first.
 - The old pack is replaced only when the new one is complete.

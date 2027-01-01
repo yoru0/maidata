@@ -17,6 +17,8 @@ import (
 
 const folderType = "application/vnd.google-apps.folder"
 
+var levelOptions = AddOptions{Minimum: level14, RemoveSongs: true}
+
 var version1 = drive.File{ID: "v1", Name: "01. maimai", MimeType: folderType}
 
 type fakeDrive struct {
@@ -147,7 +149,8 @@ func TestFindMissingSongsChecksFiles(t *testing.T) {
 func TestSelectSongsReadsOnlyLevels(t *testing.T) {
 	source := newFakeDrive()
 	source.addSong("v1", "high", "&title=A\n&lv_5=14\n")
-	source.addSong("v1", "kanji", "&title=A\n&lv_7=宴\n")
+	source.addSong("v1", "kanji", "&title=A\n&lv_5=宴\n")
+	source.addSong("v1", "utage", "&title=A\n&lv_7=宴\n")
 	source.addSong("v1", "low", "&title=A\n&lv_5=13+\n")
 	source.addSong("v1", "offline", "")
 	source.addSong("v1", "unparseable", "not a chart")
@@ -158,18 +161,35 @@ func TestSelectSongsReadsOnlyLevels(t *testing.T) {
 	}
 
 	var events []Event
-	kept, report, err := SelectSongs(t.Context(), source, songs, level14, recordEvents(&events))
-	checkReport(t, report, err, 5, 3, 3)
+	kept, report, err := SelectSongs(t.Context(), source, songs, levelOptions, recordEvents(&events))
+	checkReport(t, report, err, 6, 3, 3)
 	if got, want := songNames(kept), []string{"high", "kanji", "unparseable"}; !slices.Equal(got, want) {
 		t.Errorf("kept = %q, want %q", got, want)
 	}
-	if want := (Event{Message: "skipped low: highest level 13+ is below 14"}); !slices.Contains(events, want) {
-		t.Errorf("events = %v, want %v", events, want)
+	for _, message := range []string{"skipped low: highest level 13+ is below 14", "skipped utage: utage song"} {
+		if want := (Event{Message: message}); !slices.Contains(events, want) {
+			t.Errorf("events = %v, want %v", events, want)
+		}
 	}
 	for _, id := range source.read {
 		if filepath.Base(id) != "maidata" {
 			t.Errorf("read %s, want only maidata files", id)
 		}
+	}
+}
+
+func TestSelectSongsSkipsUtageAtAnyLevel(t *testing.T) {
+	source := newFakeDrive()
+	source.addSong("v1", "low", "&title=A\n&lv_5=1\n")
+	source.addSong("v1", "utage", "&title=A\n&lv_7=宴\n")
+	songs, _, err := FindMissingSongs(t.Context(), source, t.TempDir(), version1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, report, err := SelectSongs(t.Context(), source, songs, AddOptions{}, nil)
+	checkReport(t, report, err, 2, 1, 0)
+	if got := songNames(kept); !slices.Equal(got, []string{"low"}) {
+		t.Errorf("kept = %q, want low", got)
 	}
 }
 
@@ -185,7 +205,7 @@ func TestSelectSongsReadsSeveralAtOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		start := time.Now()
-		if _, _, err := SelectSongs(t.Context(), source, songs, level14, nil); err != nil {
+		if _, _, err := SelectSongs(t.Context(), source, songs, levelOptions, nil); err != nil {
 			t.Fatal(err)
 		}
 		if got := time.Since(start); got != 2*time.Second {
@@ -198,7 +218,7 @@ func TestSelectSongsCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	songs := []RemoteSong{{Name: "a", Files: []drive.File{{ID: "x", Name: "maidata.txt"}}}}
-	if kept, _, err := SelectSongs(ctx, newFakeDrive(), songs, level14, nil); !errors.Is(err, context.Canceled) || len(kept) != 0 {
+	if kept, _, err := SelectSongs(ctx, newFakeDrive(), songs, levelOptions, nil); !errors.Is(err, context.Canceled) || len(kept) != 0 {
 		t.Errorf("kept = %v, err = %v, want canceled", kept, err)
 	}
 }
