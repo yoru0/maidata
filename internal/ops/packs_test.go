@@ -28,7 +28,7 @@ func TestPackThenExtract(t *testing.T) {
 
 	report, err := PackFolders(root).Run(context.Background(), nil)
 	checkReport(t, report, err, 1, 1, 0)
-	packed := filepath.Join(root, OutputDirName, "01. maimai.adx")
+	packed := filepath.Join(root, outputDirName, "01. maimai.adx")
 	if !exists(packed) {
 		t.Fatal("pack was not created")
 	}
@@ -92,13 +92,7 @@ func (d copyDownloader) DownloadFile(_ context.Context, file drive.File, destDir
 func TestDownloadExtractsOnlyTheNewPacks(t *testing.T) {
 	root := t.TempDir()
 	fresh := buildPack(t, "fresh")
-	old, err := os.ReadFile(buildPack(t, "old"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "old.adx"), old, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(root, "old.adx"), readFile(t, buildPack(t, "old")))
 
 	steps := Download(root, copyDownloader{source: fresh}, []drive.File{{Name: "fresh.adx"}}, true)
 	results := Run(context.Background(), steps, nil)
@@ -110,10 +104,10 @@ func TestDownloadExtractsOnlyTheNewPacks(t *testing.T) {
 			t.Errorf("%s: %v %+v", r.Name, r.Err, r.Report)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, "fresh", "maidata.txt")); err != nil {
-		t.Errorf("the new pack should be extracted: %v", err)
+	if !exists(filepath.Join(root, "fresh", "maidata.txt")) {
+		t.Error("the new pack should be extracted")
 	}
-	if _, err := os.Stat(filepath.Join(root, "old")); !os.IsNotExist(err) {
+	if exists(filepath.Join(root, "old")) {
 		t.Error("a pack that was already there should stay packed")
 	}
 }
@@ -122,12 +116,7 @@ func buildPack(t *testing.T, name string) string {
 	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, name)
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "maidata.txt"), []byte("&title=A\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(dir, "maidata.txt"), "&title=A\n")
 	dest := filepath.Join(root, name+".adx")
 	if err := archive.Pack(context.Background(), dir, dest); err != nil {
 		t.Fatal(err)

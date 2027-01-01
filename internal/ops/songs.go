@@ -25,12 +25,12 @@ func forEachSong(ctx context.Context, chartsDir, name string, progress ProgressF
 		report.Processed++
 		c, err := readSong(song)
 		if err != nil {
-			report.AddError(progress, err)
+			report.addError(progress, err)
 			continue
 		}
 		change, err := visit(song, c)
 		if err != nil {
-			report.AddError(progress, fmt.Errorf("%s: %w", song.Rel, err))
+			report.addError(progress, fmt.Errorf("%s: %w", song.Rel, err))
 			continue
 		}
 		if change != "" {

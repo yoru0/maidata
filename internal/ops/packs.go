@@ -13,7 +13,7 @@ import (
 	"github.com/yoru0/maidata/internal/library"
 )
 
-const OutputDirName = "output"
+const outputDirName = "output"
 
 const (
 	downloadName = "download"
@@ -68,13 +68,13 @@ func PackFolders(chartsDir string) Step {
 			if err := ctx.Err(); err != nil {
 				return report, fmt.Errorf("%s: %w", name, err)
 			}
-			if !entry.IsDir() || entry.Name() == OutputDirName || strings.HasPrefix(entry.Name(), ".") {
+			if !entry.IsDir() || entry.Name() == outputDirName || strings.HasPrefix(entry.Name(), ".") {
 				continue
 			}
 			dir := filepath.Join(chartsDir, entry.Name())
 			songs, err := library.Scan(dir)
 			if err != nil {
-				report.AddError(progress, err)
+				report.addError(progress, err)
 				continue
 			}
 			if len(songs) == 0 {
@@ -82,13 +82,13 @@ func PackFolders(chartsDir string) Step {
 			}
 
 			report.Processed++
-			dest := filepath.Join(chartsDir, OutputDirName, entry.Name()+".adx")
+			dest := filepath.Join(chartsDir, outputDirName, entry.Name()+".adx")
 			err = archive.Pack(ctx, dir, dest)
 			switch {
 			case errors.Is(err, archive.ErrExists):
 				emit(progress, "skipped "+err.Error())
 			case err != nil:
-				report.AddError(progress, err)
+				report.addError(progress, err)
 			default:
 				report.Changed++
 				emit(progress, "created "+dest)
@@ -109,7 +109,7 @@ func downloadPacks(ctx context.Context, client Downloader, files []drive.File, c
 		emit(progress, fmt.Sprintf("downloading %s (%d MB)", file.Name, file.ByteSize()/1_000_000))
 		path, err := client.DownloadFile(ctx, file, chartsDir)
 		if err != nil {
-			report.AddError(progress, err)
+			report.addError(progress, err)
 			continue
 		}
 		report.Changed++
@@ -131,7 +131,7 @@ func extractFiles(ctx context.Context, paths []string, chartsDir string, progres
 		case errors.Is(err, archive.ErrExists):
 			emit(progress, "skipped "+err.Error())
 		case err != nil:
-			report.AddError(progress, err)
+			report.addError(progress, err)
 		default:
 			report.Changed++
 			emit(progress, fmt.Sprintf("extracted %s into %s", filepath.Base(path), dir))

@@ -3,20 +3,10 @@ package ops
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
-
-	"github.com/yoru0/maidata/internal/chart"
 )
-
-func step(name string, err error, ran *[]string) Step {
-	return Step{Name: name, Run: func(context.Context, ProgressFunc) (*Report, error) {
-		*ran = append(*ran, name)
-		return &Report{}, err
-	}}
-}
 
 func TestRunStopsAfterFailedStep(t *testing.T) {
 	var ran []string
@@ -51,18 +41,12 @@ func TestClean(t *testing.T) {
 		"low/maidata.txt":  "&title=Low\n&artist=Y\n&lv_4=12\n&inote_4=1,\n",
 	}
 	for name, content := range files {
-		path := filepath.Join(root, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(root, name), content)
 	}
 
 	fetch := fetchFrom(fakeSource{"High": 14.2})
 	var events []Event
-	results := Run(context.Background(), Clean(root, chart.Level{Base: 14}, fetch), recordEvents(&events))
+	results := Run(context.Background(), Clean(root, level14, fetch), recordEvents(&events))
 
 	if len(results) != 5 {
 		t.Fatalf("got %d results, want 5", len(results))
@@ -72,15 +56,12 @@ func TestClean(t *testing.T) {
 			t.Errorf("%s: %v %+v", r.Name, r.Err, r.Report)
 		}
 	}
-	got, err := os.ReadFile(filepath.Join(root, "high", "maidata.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "&title=High\n&artist=[14.2] X\n&lv_5=14\n&inote_5=2,\n"; string(got) != want {
+	got := readFile(t, filepath.Join(root, "high", "maidata.txt"))
+	if want := "&title=High\n&artist=[14.2] X\n&lv_5=14\n&inote_5=2,\n"; got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 	for _, gone := range []string{"low", "high/track.mp4"} {
-		if _, err := os.Stat(filepath.Join(root, gone)); !os.IsNotExist(err) {
+		if exists(filepath.Join(root, gone)) {
 			t.Errorf("%s should be gone", gone)
 		}
 	}
@@ -130,4 +111,11 @@ func TestOnlyDeletingStepsAreMarked(t *testing.T) {
 	if want := []string{"filter songs", "strip slots", "delete mp4"}; !slices.Equal(deleting, want) {
 		t.Errorf("deleting steps = %q, want %q", deleting, want)
 	}
+}
+
+func step(name string, err error, ran *[]string) Step {
+	return Step{Name: name, Run: func(context.Context, ProgressFunc) (*Report, error) {
+		*ran = append(*ran, name)
+		return &Report{}, err
+	}}
 }

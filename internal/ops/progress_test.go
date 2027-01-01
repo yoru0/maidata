@@ -45,7 +45,7 @@ func TestFileProgressMessages(t *testing.T) {
 	song := filepath.Join("version", "song")
 	writeSongFile(t, root, song, "&title=A\n")
 	writeFile(t, filepath.Join(root, song, "track.mp4"), "video")
-	pack := filepath.Join(root, OutputDirName, "version.adx")
+	pack := filepath.Join(root, outputDirName, "version.adx")
 
 	var events []Event
 	progress := recordEvents(&events)
@@ -121,7 +121,7 @@ func TestCanceledFileOperationsChangeNothing(t *testing.T) {
 	if _, _, err := downloadPacks(ctx, fakeDownloader{}, []drive.File{{Name: "a.adx"}}, root, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("downloadPacks err = %v, want canceled", err)
 	}
-	if !exists(video) || exists(filepath.Join(root, OutputDirName)) {
+	if !exists(video) || exists(filepath.Join(root, outputDirName)) {
 		t.Error("a canceled run must not delete videos or create packs")
 	}
 }

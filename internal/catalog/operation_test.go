@@ -11,21 +11,6 @@ import (
 	"github.com/yoru0/maidata/internal/ops"
 )
 
-func testOperations() []Operation {
-	return Operations(func(context.Context) (ops.ConstantSource, error) {
-		return nil, errors.New("no source in this test")
-	})
-}
-
-func testRequest(t *testing.T) Request {
-	t.Helper()
-	return Request{
-		ChartsDir: t.TempDir(),
-		Minimum:   chart.Level{Base: 13, Plus: true},
-		Packs:     []drive.File{{Name: "a.adx"}},
-	}
-}
-
 func TestOperations(t *testing.T) {
 	want := []struct {
 		title       string
@@ -132,5 +117,20 @@ func TestConfirmationUsesTheRequest(t *testing.T) {
 	}
 	if _, needed := operation.Confirmation(testRequest(t)); !needed {
 		t.Error("a request that deletes should need confirmation")
+	}
+}
+
+func testOperations() []Operation {
+	return Operations(func(context.Context) (ops.ConstantSource, error) {
+		return nil, errors.New("no source in this test")
+	})
+}
+
+func testRequest(t *testing.T) Request {
+	t.Helper()
+	return Request{
+		ChartsDir: t.TempDir(),
+		Minimum:   chart.Level{Base: 13, Plus: true},
+		Packs:     []drive.File{{Name: "a.adx"}},
 	}
 }

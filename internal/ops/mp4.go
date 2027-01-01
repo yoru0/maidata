@@ -22,7 +22,7 @@ func DeleteMP4(chartsDir string) Step {
 				return ctx.Err()
 			}
 			if err != nil {
-				report.AddError(progress, err)
+				report.addError(progress, err)
 				return nil
 			}
 			if d.IsDir() || !strings.EqualFold(filepath.Ext(path), ".mp4") {
@@ -30,7 +30,7 @@ func DeleteMP4(chartsDir string) Step {
 			}
 			report.Processed++
 			if err := os.Remove(path); err != nil {
-				report.AddError(progress, err)
+				report.addError(progress, err)
 				return nil
 			}
 			report.Changed++

@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -26,28 +25,13 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestMenuContents(t *testing.T) {
-	want := [][2]string{
-		{"Download and extract maidata", "download .adx packs from google drive and unpack them"},
-		{"Clean maidata", "filter songs, delete .mp4, remove demo seek, strip slots, add constants"},
-		{"Download maidata", "download .adx packs from google drive"},
-		{"Extract maidata", "unpack .adx/.zip archives in the charts folder"},
-		{"Convert to .adx", "pack each version folder into charts/output"},
-		{"Filter songs", "delete song folders below a minimum level"},
-		{"Delete .mp4", "remove background-video files"},
-		{"Remove demo seek", "strip &demo_seek / &demo_len preview markers"},
-		{"Strip diff slots", "drop difficulty slots below a minimum level"},
-		{"Add constants", "prefix &artist with internal level constants from zetaraku"},
-		{"Validate maidata", "check every maidata.txt parses and is well-formed"},
-		{"Browse / list", "view the songs in the library"},
-	}
-	var got [][2]string
-	for _, listItem := range newTestModel(t).menu.Items() {
-		item := listItem.(menuItem)
-		got = append(got, [2]string{item.Title(), item.Description()})
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("menu = %q\nwant %q", got, want)
+func TestMenuShowsOperations(t *testing.T) {
+	m := newModelWith(t,
+		catalog.Operation{Title: "First", Description: "does one thing"},
+		catalog.Operation{Title: "Second", Description: "does another"},
+	)
+	for _, want := range []string{"First", "does one thing", "Second", "does another"} {
+		expectText(t, m, want)
 	}
 }
 
@@ -55,12 +39,11 @@ func TestDeletingOperationsWaitForConfirmation(t *testing.T) {
 	tests := []struct {
 		title      string
 		needsLevel bool
-		warning    string
 	}{
-		{"Clean maidata", true, "This deletes songs, difficulty slots below 14, and all .mp4 files, then edits the remaining songs. You cannot undo it here."},
-		{"Filter songs", true, "This deletes every song whose highest level is below 14. You cannot undo it here."},
-		{"Strip diff slots", true, "This deletes every difficulty slot below 14. You cannot undo it here."},
-		{"Delete .mp4", false, "This deletes every .mp4 file. You cannot undo it here."},
+		{"Clean maidata", true},
+		{"Filter songs", true},
+		{"Strip diff slots", true},
+		{"Delete .mp4", false},
 	}
 	for _, tt := range tests {
 		for _, refusal := range []string{"n", "esc"} {
@@ -79,7 +62,8 @@ func TestDeletingOperationsWaitForConfirmation(t *testing.T) {
 					m = press(t, m, "enter")
 				}
 				expectScreen(t, m, screenConfirm)
-				expectWrappedText(t, m, tt.warning)
+				warning, _ := operationTitled(t, m, tt.title).Confirmation(catalog.Request{Minimum: chart.Level{Base: 14}})
+				expectWrappedText(t, m, warning)
 				m = press(t, m, "x", "enter")
 				expectScreen(t, m, screenConfirm)
 				expectScreen(t, press(t, m, refusal), screenMenu)
