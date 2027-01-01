@@ -14,15 +14,9 @@ func FilterSongs(chartsDir string, minimum chart.Level) Step {
 	const name = "filter songs"
 	return Step{Name: name, Deletes: true, Run: func(ctx context.Context, progress ProgressFunc) (*Report, error) {
 		return forEachSong(ctx, chartsDir, name, progress, func(song library.Song, c *chart.Chart) (string, error) {
-			highest, ok := c.GetMaxLevel()
-			if ok && highest.Atleast(minimum) {
-				return "", nil
-			}
-			if slots := c.GetUnreadableSlots(); len(slots) > 0 {
-				return "", fmt.Errorf("kept: cannot read the level of slots %v", slots)
-			}
-			if !ok {
-				return "", errors.New("kept: no levels found")
+			highest, below, err := belowMinimum(c, minimum)
+			if err != nil || !below {
+				return "", err
 			}
 			if err := checkOnlySong(song); err != nil {
 				return "", err
@@ -33,6 +27,20 @@ func FilterSongs(chartsDir string, minimum chart.Level) Step {
 			return fmt.Sprintf("deleted, highest level %s is below %s", highest, minimum), nil
 		})
 	}}
+}
+
+func belowMinimum(c *chart.Chart, minimum chart.Level) (highest chart.Level, below bool, err error) {
+	highest, ok := c.GetMaxLevel()
+	if ok && highest.Atleast(minimum) {
+		return highest, false, nil
+	}
+	if slots := c.GetUnreadableSlots(); len(slots) > 0 {
+		return highest, false, fmt.Errorf("kept: cannot read the level of slots %v", slots)
+	}
+	if !ok {
+		return highest, false, errors.New("kept: no levels found")
+	}
+	return highest, true, nil
 }
 
 func checkOnlySong(song library.Song) error {
