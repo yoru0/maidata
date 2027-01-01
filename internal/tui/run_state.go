@@ -37,6 +37,7 @@ type runState struct {
 	log       viewport.Model
 	canceling bool
 	done      bool
+	next      []ops.Step
 }
 
 func startRun(steps []ops.Step, width, height int) (runState, tea.Cmd) {
@@ -115,6 +116,8 @@ func (r runState) stop() runState {
 func (r runState) view() string {
 	title, help := "Running", "↑/↓ scroll · esc cancel"
 	switch {
+	case r.done && len(r.next) > 0:
+		title, help = "Nothing downloaded yet", "↑/↓ scroll · y download and add these songs · enter/esc back to menu"
 	case r.done:
 		title, help = "Finished", "↑/↓ scroll · enter/esc back to menu"
 	case r.canceling:

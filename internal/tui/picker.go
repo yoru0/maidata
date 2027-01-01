@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/yoru0/maidata/internal/catalog"
 	"github.com/yoru0/maidata/internal/drive"
 )
 
@@ -34,6 +35,26 @@ func newPackPicker(files []drive.File, height int) picker {
 		items[i] = pickerItem{label: file.Name, detail: fmt.Sprintf("%d MB", file.ByteSize()/1_000_000)}
 	}
 	return newPicker("Pick packs to download", "download", items, 1, height)
+}
+
+func newVersionPicker(versions []drive.File, height int) picker {
+	items := make([]pickerItem, len(versions))
+	for i, version := range versions {
+		items[i] = pickerItem{label: version.Name}
+	}
+	return newPicker("Pick versions to check", "next", items, 1, height)
+}
+
+func newOptionPicker(height int) picker {
+	var items []pickerItem
+	for _, choice := range catalog.AddChoices() {
+		items = append(items, pickerItem{label: choice.Label, detail: choice.Detail})
+	}
+	p := newPicker("Pick options for the new songs", "check for new songs", items, 0, height)
+	for i := range items {
+		p.checked[i] = true
+	}
+	return p
 }
 
 func newPicker(title, action string, items []pickerItem, minimum, height int) picker {

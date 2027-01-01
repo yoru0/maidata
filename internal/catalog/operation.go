@@ -15,6 +15,7 @@ const (
 	InputNone Input = iota
 	InputLevel
 	InputFolder
+	InputVersions
 )
 
 const (
@@ -25,8 +26,11 @@ const (
 type Request struct {
 	ChartsDir string
 	Minimum   chart.Level
-	Client    ops.Downloader
+	Client    ops.SongClient
 	Packs     []drive.File
+	Versions  []drive.File
+	Options   ops.AddOptions
+	Plan      *ops.AddPlan
 }
 
 type Operation struct {
@@ -36,10 +40,22 @@ type Operation struct {
 	Browse      bool
 	Warning     func(minimum chart.Level) string
 	Steps       func(request Request) []ops.Step
+	Next        func(request Request) []ops.Step
 }
 
 func Operations(fetch ops.FetchConstants) []Operation {
 	return []Operation{
+		{
+			Title:       "Add new songs",
+			Description: "download missing songs from google drive, clean them, and pack them",
+			Input:       InputVersions,
+			Steps: func(r Request) []ops.Step {
+				return []ops.Step{ops.CheckNewSongs(r.ChartsDir, r.Client, r.Versions, r.Options, r.Plan)}
+			},
+			Next: func(r Request) []ops.Step {
+				return ops.AddNewSongs(r.Plan, r.Client, r.Options, fetch)
+			},
+		},
 		{
 			Title:       "Download and extract maidata",
 			Description: "download .adx packs from google drive and unpack them",

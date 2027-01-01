@@ -11,6 +11,7 @@ import (
 	"github.com/yoru0/maidata/internal/config"
 	"github.com/yoru0/maidata/internal/drive"
 	"github.com/yoru0/maidata/internal/library"
+	"github.com/yoru0/maidata/internal/ops"
 )
 
 type screen int
@@ -20,7 +21,9 @@ const (
 	screenForm
 	screenConfirm
 	screenLoading
+	screenMode
 	screenPicker
+	screenOptions
 	screenRunning
 	screenBrowse
 	screenError
@@ -43,6 +46,7 @@ type Model struct {
 	form     form
 	files    []drive.File
 	picker   picker
+	options  picker
 	run      runState
 	client   *drive.Client
 	err      error
@@ -85,6 +89,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.done && m.quitting {
 			return m, tea.Quit
 		}
+		if msg.done && m.operation.Next != nil {
+			m.run.next = m.operation.Next(m.pending)
+		}
 		return m, cmd
 	case loadedMsg:
 		return m.showLoaded(msg)
@@ -103,8 +110,13 @@ func (m Model) View() tea.View {
 		content = m.confirmView()
 	case screenLoading:
 		content = "Loading...\n\n" + helpStyle.Render("esc back")
+	case screenMode:
+		content = titleStyle.Render("Which versions?") + "\n\na  Auto: check every version for new songs\nm  Manual: pick the versions yourself\n\n" +
+			helpStyle.Render("a auto · m manual · esc back")
 	case screenPicker:
 		content = m.picker.view()
+	case screenOptions:
+		content = m.options.view()
 	case screenRunning:
 		content = m.run.view()
 	case screenBrowse:
@@ -132,6 +144,7 @@ func (m Model) resize(msg tea.WindowSizeMsg) Model {
 	m.menu.SetSize(m.width, m.height)
 	m.browse.SetSize(m.width, m.height)
 	m.picker = m.picker.resize(m.height)
+	m.options = m.options.resize(m.height)
 	m.run = m.run.resize(m.width, m.height)
 	return m
 }
@@ -166,6 +179,17 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "n", "esc":
 			return m.backToMenu(), nil
 		}
+	case screenMode:
+		switch key {
+		case "a":
+			m.pending.Versions = m.files
+			return m.askOptions(), nil
+		case "m":
+			m.picker = newVersionPicker(m.files, m.height)
+			m.screen = screenPicker
+		case "esc":
+			return m.backToMenu(), nil
+		}
 	case screenPicker:
 		next, confirmed, canceled := m.picker.handleKey(key)
 		m.picker = next
@@ -173,7 +197,24 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.backToMenu(), nil
 		}
 		if confirmed {
+			if m.operation.Input == catalog.InputVersions {
+				m.pending.Versions = m.pickedFiles()
+				return m.askOptions(), nil
+			}
 			m.pending.Packs = m.pickedFiles()
+			return m.confirmOrStart()
+		}
+	case screenOptions:
+		next, confirmed, canceled := m.options.handleKey(key)
+		m.options = next
+		if canceled {
+			return m.backToMenu(), nil
+		}
+		if confirmed {
+			m.pending.Options = catalog.AddOptions(m.options.selected())
+			if m.pending.Options.NeedsLevel() {
+				return m.askLevel(), nil
+			}
 			return m.confirmOrStart()
 		}
 	case screenRunning:
@@ -211,6 +252,10 @@ func (m Model) handleRunKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.run.done && (key == "enter" || key == "esc") {
 		return m.backToMenu(), nil
 	}
+	if m.run.done && key == "y" && len(m.run.next) > 0 {
+		m.operation.Next = nil
+		return m.runSteps(m.run.next)
+	}
 	if key == "esc" {
 		m.run = m.run.stop()
 		return m, nil
@@ -228,7 +273,7 @@ func (m Model) backToMenu() Model {
 
 func (m Model) startOperation(operation catalog.Operation) (tea.Model, tea.Cmd) {
 	m.operation = operation
-	m.pending = catalog.Request{ChartsDir: m.cfg.ChartsDir}
+	m.pending = catalog.Request{ChartsDir: m.cfg.ChartsDir, Plan: &ops.AddPlan{}}
 	if operation.Browse {
 		m.screen = screenLoading
 		m.request++
@@ -236,20 +281,30 @@ func (m Model) startOperation(operation catalog.Operation) (tea.Model, tea.Cmd) 
 	}
 	switch operation.Input {
 	case catalog.InputLevel:
-		m.form = form{prompt: "Lowest level to keep, for example 14 or 13+", value: m.cfg.MinLevel}
-		m.screen = screenForm
-		return m, nil
-	case catalog.InputFolder:
+		return m.askLevel(), nil
+	case catalog.InputFolder, catalog.InputVersions:
 		client, err := drive.NewClient(m.cfg.DriveAPIKey, "")
 		if err != nil {
 			return m.showError(err), nil
 		}
 		m.client = client
-		m.form = form{prompt: "Google Drive folder link or ID", value: m.cfg.DriveFolderID}
+		m.form = form{kind: formFolder, prompt: "Google Drive folder link or ID", value: m.cfg.DriveFolderID}
 		m.screen = screenForm
 		return m, nil
 	}
 	return m.confirmOrStart()
+}
+
+func (m Model) askLevel() Model {
+	m.form = form{kind: formLevel, prompt: "Lowest level to keep, for example 14 or 13+", value: m.cfg.MinLevel}
+	m.screen = screenForm
+	return m
+}
+
+func (m Model) askOptions() Model {
+	m.options = newOptionPicker(m.height)
+	m.screen = screenOptions
+	return m
 }
 
 func (m Model) pickedFiles() []drive.File {
@@ -261,7 +316,7 @@ func (m Model) pickedFiles() []drive.File {
 }
 
 func (m Model) submitForm() (tea.Model, tea.Cmd) {
-	if m.operation.Input == catalog.InputFolder {
+	if m.form.kind == formFolder {
 		folderID := drive.FolderID(m.form.value)
 		if folderID == "" {
 			m.form.problem = "Enter a folder link or ID."
@@ -270,6 +325,9 @@ func (m Model) submitForm() (tea.Model, tea.Cmd) {
 		m.pending.Client = m.client
 		m.screen = screenLoading
 		m.request++
+		if m.operation.Input == catalog.InputVersions {
+			return m, listVersions(m.request, m.client, folderID)
+		}
 		return m, listPacks(m.request, m.client, folderID)
 	}
 
@@ -279,6 +337,7 @@ func (m Model) submitForm() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.pending.Minimum = minimum
+	m.pending.Options.Minimum = minimum
 	return m.confirmOrStart()
 }
 
@@ -292,8 +351,12 @@ func (m Model) confirmOrStart() (tea.Model, tea.Cmd) {
 }
 
 func (m Model) startSteps() (tea.Model, tea.Cmd) {
+	return m.runSteps(m.operation.Steps(m.pending))
+}
+
+func (m Model) runSteps(steps []ops.Step) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
-	m.run, cmd = startRun(m.operation.Steps(m.pending), m.width, m.height)
+	m.run, cmd = startRun(steps, m.width, m.height)
 	m.screen = screenRunning
 	return m, cmd
 }
@@ -309,6 +372,10 @@ func (m Model) showLoaded(msg loadedMsg) (tea.Model, tea.Cmd) {
 		return m.showSongs(msg.songs)
 	}
 	m.files = msg.files
+	if m.operation.Input == catalog.InputVersions {
+		m.screen = screenMode
+		return m, nil
+	}
 	m.picker = newPackPicker(msg.files, m.height)
 	m.screen = screenPicker
 	return m, nil

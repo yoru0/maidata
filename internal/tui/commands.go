@@ -23,6 +23,13 @@ func listPacks(request int, client *drive.Client, folderID string) tea.Cmd {
 	}
 }
 
+func listVersions(request int, client *drive.Client, folderID string) tea.Cmd {
+	return func() tea.Msg {
+		versions, err := catalog.ListVersions(context.Background(), client, folderID)
+		return loadedMsg{request: request, files: versions, err: err}
+	}
+}
+
 func scanLibrary(request int, chartsDir string) tea.Cmd {
 	return func() tea.Msg {
 		songs, err := library.Scan(chartsDir)

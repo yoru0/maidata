@@ -5,7 +5,15 @@ import (
 	"unicode"
 )
 
+type formKind int
+
+const (
+	formLevel formKind = iota
+	formFolder
+)
+
 type form struct {
+	kind    formKind
 	prompt  string
 	value   string
 	problem string

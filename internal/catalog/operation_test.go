@@ -19,6 +19,7 @@ func TestOperations(t *testing.T) {
 		browse      bool
 		steps       []string
 	}{
+		{"Add new songs", "download missing songs from google drive, clean them, and pack them", InputVersions, false, []string{"check for new songs"}},
 		{"Download and extract maidata", "download .adx packs from google drive and unpack them", InputFolder, false, []string{"download", "extract"}},
 		{"Clean maidata", "filter songs, delete .mp4, remove demo seek, strip slots, add constants", InputLevel, false, []string{"filter songs", "delete mp4", "remove demo seek", "strip slots", "add constants"}},
 		{"Download maidata", "download .adx packs from google drive", InputFolder, false, []string{"download"}},
@@ -132,5 +133,6 @@ func testRequest(t *testing.T) Request {
 		ChartsDir: t.TempDir(),
 		Minimum:   chart.Level{Base: 13, Plus: true},
 		Packs:     []drive.File{{Name: "a.adx"}},
+		Plan:      &ops.AddPlan{},
 	}
 }
