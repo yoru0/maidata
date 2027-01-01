@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -63,6 +64,10 @@ func Pack(ctx context.Context, srcDir, dest string) error {
 	if _, err := os.Lstat(dest); err == nil {
 		return fmt.Errorf("%s %w", dest, ErrExists)
 	}
+	return Repack(ctx, srcDir, dest)
+}
+
+func Repack(ctx context.Context, srcDir, dest string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
@@ -79,6 +84,31 @@ func Pack(ctx context.Context, srcDir, dest string) error {
 		return err
 	}
 	return os.Rename(temp.Name(), dest)
+}
+
+func SongFolders(src string) ([]string, error) {
+	reader, err := zip.OpenReader(src)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", src, err)
+	}
+	defer reader.Close()
+
+	names, err := entryNames(reader.File)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", src, err)
+	}
+	top, hasTop := commonFolder(reader.File, names)
+	var folders []string
+	for _, name := range names {
+		if hasTop {
+			name = strings.TrimPrefix(strings.TrimPrefix(name, top), "/")
+		}
+		folder, _, nested := strings.Cut(name, "/")
+		if nested && !slices.Contains(folders, folder) {
+			folders = append(folders, folder)
+		}
+	}
+	return folders, nil
 }
 
 func entryNames(entries []*zip.File) ([]string, error) {
