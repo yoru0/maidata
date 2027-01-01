@@ -92,6 +92,9 @@ func (r runState) apply(msg runMsg) (runState, tea.Cmd) {
 		for _, result := range msg.results {
 			r.lines = append(r.lines, resultLine(result))
 		}
+		if len(msg.results) > 1 {
+			r.lines = append(r.lines, "Total: "+ops.FormatElapsed(ops.TotalElapsed(msg.results)))
+		}
 	}
 	r.log.SetContentLines(r.lines)
 	if follow || msg.done {
@@ -125,13 +128,17 @@ func resultLine(result ops.Result) string {
 	if result.Report != nil {
 		summary = result.Report.Summary()
 	}
+	elapsed := ""
+	if result.Started {
+		elapsed = " (" + ops.FormatElapsed(result.Elapsed) + ")"
+	}
 	switch {
 	case errors.Is(result.Err, context.Canceled):
-		return errorStyle.Render(strings.TrimSpace(fmt.Sprintf("- %s: canceled %s", result.Name, summary)))
+		return errorStyle.Render(strings.TrimSpace(fmt.Sprintf("- %s: canceled %s", result.Name, summary)) + elapsed)
 	case result.Err != nil:
-		return errorStyle.Render(fmt.Sprintf("✗ %s: %v", result.Name, result.Err))
+		return errorStyle.Render(fmt.Sprintf("✗ %s: %v%s", result.Name, result.Err, elapsed))
 	case result.Report != nil && len(result.Report.Errors) > 0:
-		return errorStyle.Render("!") + " " + result.Name + ": " + summary
+		return errorStyle.Render("!") + " " + result.Name + ": " + summary + elapsed
 	}
-	return successStyle.Render("✓") + " " + result.Name + ": " + summary
+	return successStyle.Render("✓") + " " + result.Name + ": " + summary + elapsed
 }
