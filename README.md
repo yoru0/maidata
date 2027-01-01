@@ -52,6 +52,7 @@ The TUI is a menu of batch operations over the `charts/` library:
 
 | Operation            | What it does                                                                                                                   |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Add new songs**    | Download only the songs you do not have yet, clean them, and add them to the library and its packs (see below).                |
 | **Download**         | List a Google Drive folder's contents and pick which `.adx` / `.zip` packs to download.                                        |
 | **Filter songs**     | Delete whole song folders whose level is below a chosen minimum.                                                               |
 | **Strip diff slots** | Within each song, drop individual difficulty slots (`&lv_N` / `&inote_N` / `&des_N`) below a chosen level, keeping the folder. |
@@ -62,6 +63,22 @@ The TUI is a menu of batch operations over the `charts/` library:
 | **Delete .mp4**      | Remove `.mp4` background-video files from folders.                                                                             |
 | **Validate maidata** | Check that `maidata.txt` files are well-formed and parseable.                                                                  |
 | **Browse / list**    | View the charts in the TUI list.                                                                                               |
+
+## Adding new songs
+
+**Add new songs** reads a Google Drive folder that holds version folders with song folders inside. It needs `GDRIVE_API_KEY`.
+
+1. Choose **auto** to check every version, or **manual** to pick versions.
+2. Choose the cleaning options. All are ticked at the start.
+3. Read what the check found, then press `y` to download. Nothing is downloaded before that, except `maidata.txt` files to read their levels.
+
+Each version is finished before the next one starts:
+
+- Songs you already have are never changed. A song you deleted comes back if it meets the level.
+- A song is added only when all its files have arrived. Failed songs are listed and tried again next time.
+- If a version exists only as a pack in `charts/output/`, the pack is extracted first.
+- The old pack is replaced only when the new one is complete.
+- Downloads wait in `charts/.incoming/`, which is cleared after each version.
 
 ## Workflow
 
