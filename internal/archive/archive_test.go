@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -128,5 +129,60 @@ func TestPackRefusesToOverwrite(t *testing.T) {
 	}
 	if err := Pack(context.Background(), t.TempDir(), dest); !errors.Is(err, ErrExists) {
 		t.Errorf("err = %v, want ErrExists", err)
+	}
+}
+
+func TestPackCompressesOnlyUncompressedFiles(t *testing.T) {
+	parent := t.TempDir()
+	src := filepath.Join(parent, "V")
+	files := map[string]uint16{
+		"maidata.txt": zip.Deflate,
+		"track.wav":   zip.Deflate,
+		"track.mp3":   zip.Store,
+		"track.ogg":   zip.Store,
+		"bg.png":      zip.Store,
+		"bg.jpg":      zip.Store,
+		"bg.jpeg":     zip.Store,
+		"pv.mp4":      zip.Store,
+		"LOUD.MP3":    zip.Store,
+	}
+	content := strings.Repeat("same text ", 200)
+	if err := os.Mkdir(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name := range files {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dest := filepath.Join(parent, "pack.adx")
+	if err := Pack(t.Context(), src, dest); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := zip.OpenReader(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if len(reader.File) != len(files) {
+		t.Errorf("pack has %d files, want %d", len(reader.File), len(files))
+	}
+	for _, file := range reader.File {
+		if want := files[filepath.Base(file.Name)]; file.Method != want {
+			t.Errorf("%s: method = %d, want %d", file.Name, file.Method, want)
+		}
+	}
+
+	extracted := t.TempDir()
+	if _, err := Extract(t.Context(), dest, extracted); err != nil {
+		t.Fatal(err)
+	}
+	for name := range files {
+		got, err := os.ReadFile(filepath.Join(extracted, "V", name))
+		if err != nil || string(got) != content {
+			t.Errorf("%s changed after packing and extracting: %v", name, err)
+		}
 	}
 }

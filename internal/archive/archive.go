@@ -165,10 +165,18 @@ func packFile(writer *zip.Writer, file, name string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := writer.Create(name)
+	out, err := writer.CreateHeader(&zip.FileHeader{Name: name, Method: packMethod(name)})
 	if err != nil {
 		return err
 	}
 	_, err = io.Copy(out, in)
 	return err
+}
+
+func packMethod(name string) uint16 {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".mp3", ".ogg", ".png", ".jpg", ".jpeg", ".mp4":
+		return zip.Store
+	}
+	return zip.Deflate
 }
