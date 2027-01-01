@@ -82,7 +82,7 @@ func PackFolders(chartsDir string) Step {
 			}
 
 			report.Processed++
-			dest := filepath.Join(chartsDir, outputDirName, entry.Name()+".adx")
+			dest := packPath(chartsDir, entry.Name())
 			err = archive.Pack(ctx, dir, dest)
 			switch {
 			case errors.Is(err, archive.ErrExists):
