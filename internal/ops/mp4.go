@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/yoru0/maidata/internal/library"
 )
 
 func DeleteMP4(chartsDir string) Step {
@@ -24,6 +26,9 @@ func DeleteMP4(chartsDir string) Step {
 			if err != nil {
 				report.addError(progress, err)
 				return nil
+			}
+			if d.IsDir() && d.Name() == library.IncomingDirName {
+				return filepath.SkipDir
 			}
 			if d.IsDir() || !strings.EqualFold(filepath.Ext(path), ".mp4") {
 				return nil

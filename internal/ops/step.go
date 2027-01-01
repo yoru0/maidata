@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 type Step struct {
@@ -12,9 +13,11 @@ type Step struct {
 }
 
 type Result struct {
-	Name   string
-	Report *Report
-	Err    error
+	Name    string
+	Report  *Report
+	Err     error
+	Started bool
+	Elapsed time.Duration
 }
 
 func Run(ctx context.Context, steps []Step, progress ProgressFunc) []Result {
@@ -24,8 +27,15 @@ func Run(ctx context.Context, steps []Step, progress ProgressFunc) []Result {
 			return append(results, Result{Name: step.Name, Err: err})
 		}
 		emit(progress, fmt.Sprintf("step %d/%d: %s", i+1, len(steps), step.Name))
+		start := time.Now()
 		report, err := step.Run(ctx, progress)
-		results = append(results, Result{Name: step.Name, Report: report, Err: err})
+		results = append(results, Result{
+			Name:    step.Name,
+			Report:  report,
+			Err:     err,
+			Started: true,
+			Elapsed: time.Since(start),
+		})
 		if err != nil {
 			return results
 		}

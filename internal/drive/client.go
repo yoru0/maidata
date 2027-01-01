@@ -60,33 +60,11 @@ func (c *Client) ListFolder(ctx context.Context, folderID string) ([]File, error
 		return nil, fmt.Errorf("drive: %q is not a folder ID", folderID)
 	}
 
-	var files []File
-	pageToken := ""
-	for {
-		query := url.Values{
-			"q":        {fmt.Sprintf("'%s' in parents and trashed = false", folderID)},
-			"fields":   {"nextPageToken, files(id, name, mimeType, size)"},
-			"pageSize": {strconv.Itoa(listPageSize)},
-		}
-		if pageToken != "" {
-			query.Set("pageToken", pageToken)
-		}
-
-		var page struct {
-			NextPageToken string `json:"nextPageToken"`
-			Files         []File `json:"files"`
-		}
-
-		if err := c.getJSON(ctx, c.baseURL+"/files?"+query.Encode(), &page); err != nil {
-			return nil, fmt.Errorf("drive: list folder %s: %w", folderID, err)
-		}
-
-		files = append(files, page.Files...)
-		if page.NextPageToken == "" {
-			return files, nil
-		}
-		pageToken = page.NextPageToken
+	files, err := c.search(ctx, folderID)
+	if err != nil {
+		return nil, fmt.Errorf("drive: list folder %s: %w", folderID, err)
 	}
+	return files, nil
 }
 
 func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (string, error) {
@@ -95,8 +73,7 @@ func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (s
 	}
 
 	dest := filepath.Join(destDir, filepath.Base(file.Name))
-	endpoint := fmt.Sprintf("%s/files/%s?alt=media", c.baseURL, url.PathEscape(file.ID))
-	response, err := c.get(ctx, endpoint)
+	response, err := c.getContent(ctx, file)
 	if err != nil {
 		return "", fmt.Errorf("drive: download %s: %w", file.Name, err)
 	}
@@ -121,6 +98,52 @@ func (c *Client) DownloadFile(ctx context.Context, file File, destDir string) (s
 	return dest, nil
 }
 
+func (c *Client) ReadFile(ctx context.Context, file File) ([]byte, error) {
+	response, err := c.getContent(ctx, file)
+	if err != nil {
+		return nil, fmt.Errorf("drive: read %s: %w", file.Name, err)
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		return nil, fmt.Errorf("drive: read %s: %w", file.Name, err)
+	}
+	return data, nil
+}
+
+func (c *Client) getContent(ctx context.Context, file File) (*http.Response, error) {
+	return c.get(ctx, fmt.Sprintf("%s/files/%s?alt=media", c.baseURL, url.PathEscape(file.ID)))
+}
+
+func (c *Client) search(ctx context.Context, folderID string) ([]File, error) {
+	var files []File
+	pageToken := ""
+	for {
+		query := url.Values{
+			"q":        {fmt.Sprintf("'%s' in parents and trashed = false", folderID)},
+			"fields":   {"nextPageToken, files(id, name, mimeType, size)"},
+			"pageSize": {strconv.Itoa(listPageSize)},
+		}
+		if pageToken != "" {
+			query.Set("pageToken", pageToken)
+		}
+
+		var page struct {
+			NextPageToken string `json:"nextPageToken"`
+			Files         []File `json:"files"`
+		}
+		if err := c.getJSON(ctx, c.baseURL+"/files?"+query.Encode(), &page); err != nil {
+			return nil, err
+		}
+
+		files = append(files, page.Files...)
+		if page.NextPageToken == "" {
+			return files, nil
+		}
+		pageToken = page.NextPageToken
+	}
+}
+
 func (c *Client) getJSON(ctx context.Context, endpoint string, v any) error {
 	response, err := c.get(ctx, endpoint)
 	if err != nil {
@@ -136,14 +159,21 @@ func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, erro
 		return nil, err
 	}
 	request.Header.Set("X-Goog-Api-Key", c.apiKey)
-	response, err := c.httpClient.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	if response.StatusCode != http.StatusOK {
-		defer response.Body.Close()
+	for attempt := 1; ; attempt++ {
+		response, err := c.httpClient.Do(request)
+		if err != nil {
+			return nil, err
+		}
+		if response.StatusCode == http.StatusOK {
+			return response, nil
+		}
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-		return nil, fmt.Errorf("unexpected status %s: %s", response.Status, body)
+		response.Body.Close()
+		if attempt == maxAttempts || !shouldRetry(response.StatusCode, body) {
+			return nil, fmt.Errorf("unexpected status %s: %s", response.Status, body)
+		}
+		if err := sleep(ctx, retryWait(response.Header, attempt)); err != nil {
+			return nil, err
+		}
 	}
-	return response, nil
 }
