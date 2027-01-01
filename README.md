@@ -34,8 +34,8 @@ charts/                     # the chart library, grouped by game version
   output/                   # packs made by Convert to .adx
 cmd/maidata/                # entry point
 internal/tui/               # menu, forms, file picker, progress screen
-internal/pipeline/          # runs operations in order
-internal/ops/               # the operations
+internal/catalog/           # describes each menu operation
+internal/ops/               # does the work, as steps run in order
 internal/chart/             # maidata.txt parser
 internal/archive/           # .adx and .zip files
 internal/library/           # finds the songs

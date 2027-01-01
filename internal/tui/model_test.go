@@ -10,14 +10,13 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/yoru0/maidata/internal/config"
+	"github.com/yoru0/maidata/internal/catalog"
 	"github.com/yoru0/maidata/internal/drive"
 )
 
 func newTestModel(t *testing.T) Model {
 	t.Helper()
-	m := NewModel(&config.Config{ChartsDir: t.TempDir(), MinLevel: "14"})
-	return send(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	return newModelWith(t, catalog.Operations(fakeConstants)...)
 }
 
 func send(t *testing.T, m Model, msg tea.Msg) Model {
@@ -66,18 +65,6 @@ func keyMsg(key string) tea.KeyPressMsg {
 	return tea.KeyPressMsg{Code: []rune(key)[0], Text: key}
 }
 
-func choose(t *testing.T, m Model, a action) Model {
-	t.Helper()
-	for i, item := range menuItems() {
-		if item.action == a {
-			m.menu.Select(i)
-			return press(t, m, "enter")
-		}
-	}
-	t.Fatalf("action %d is not on the menu", a)
-	return m
-}
-
 func addSong(t *testing.T, m Model, name, content string) string {
 	t.Helper()
 	dir := filepath.Join(m.cfg.ChartsDir, name)
@@ -108,7 +95,7 @@ func TestFilterFlowAsksBeforeDeleting(t *testing.T) {
 	m := newTestModel(t)
 	low := addSong(t, m, "low", "&title=A\n&lv_4=13\n")
 
-	m = choose(t, m, actionFilter)
+	m = chooseTitle(t, m, "Filter songs")
 	expectScreen(t, m, screenForm)
 	m = press(t, m, "enter")
 	expectScreen(t, m, screenConfirm)
@@ -119,7 +106,7 @@ func TestFilterFlowAsksBeforeDeleting(t *testing.T) {
 		t.Fatal("song was deleted without confirmation")
 	}
 
-	m = choose(t, m, actionFilter)
+	m = chooseTitle(t, m, "Filter songs")
 	m = press(t, m, "enter", "y")
 	expectScreen(t, m, screenRunning)
 	expectText(t, m, "Finished")
@@ -131,7 +118,7 @@ func TestFilterFlowAsksBeforeDeleting(t *testing.T) {
 }
 
 func TestLevelFormRejectsBadInput(t *testing.T) {
-	m := choose(t, newTestModel(t), actionStrip)
+	m := chooseTitle(t, newTestModel(t), "Strip diff slots")
 	m = press(t, m, "backspace", "backspace", "x", "enter")
 	expectScreen(t, m, screenForm)
 	expectText(t, m, "Enter a level")
@@ -141,15 +128,9 @@ func TestLevelFormRejectsBadInput(t *testing.T) {
 }
 
 func TestEveryMenuItemOpensAScreen(t *testing.T) {
-	for _, item := range menuItems() {
-		t.Run(item.title, func(t *testing.T) {
-			if item.action == actionConstants {
-				if len(stepsFor(item.action, "", newTestModel(t).minimum)) != 1 {
-					t.Error("add constants has no step")
-				}
-				return
-			}
-			if m := choose(t, newTestModel(t), item.action); m.screen == screenMenu {
+	for _, operation := range catalog.Operations(fakeConstants) {
+		t.Run(operation.Title, func(t *testing.T) {
+			if m := chooseTitle(t, newTestModel(t), operation.Title); m.screen == screenMenu {
 				t.Error("nothing happened")
 			}
 		})
@@ -161,7 +142,7 @@ func TestValidateErrorsCanBeScrolled(t *testing.T) {
 	for i := range 60 {
 		addSong(t, m, fmt.Sprintf("song %02d", i), "&title=A\n&lv_7=宴\n")
 	}
-	m = choose(t, m, actionValidate)
+	m = chooseTitle(t, m, "Validate maidata")
 	expectText(t, m, "errors 60")
 	for range 100 {
 		m = press(t, m, "up")
@@ -170,7 +151,7 @@ func TestValidateErrorsCanBeScrolled(t *testing.T) {
 }
 
 func TestDriveNeedsKey(t *testing.T) {
-	m := choose(t, newTestModel(t), actionDownload)
+	m := chooseTitle(t, newTestModel(t), "Download maidata")
 	expectScreen(t, m, screenError)
 	expectText(t, m, "GDRIVE_API_KEY")
 	expectScreen(t, press(t, m, "esc"), screenMenu)
@@ -179,7 +160,7 @@ func TestDriveNeedsKey(t *testing.T) {
 func TestDriveFormAcceptsPaste(t *testing.T) {
 	m := newTestModel(t)
 	m.cfg.DriveAPIKey = "test-key"
-	m = choose(t, m, actionDownload)
+	m = chooseTitle(t, m, "Download maidata")
 	expectScreen(t, m, screenForm)
 	m = send(t, m, tea.PasteMsg{Content: "abc123\r\n"})
 	if m.form.value != "abc123" {
@@ -189,7 +170,7 @@ func TestDriveFormAcceptsPaste(t *testing.T) {
 
 func TestLoadedPacks(t *testing.T) {
 	m := newTestModel(t)
-	m.action = actionDownload
+	m.operation = operationTitled(t, m, "Download maidata")
 	m.screen = screenLoading
 	m.request = 2
 
@@ -223,17 +204,10 @@ func TestPickerScrollsWithCursor(t *testing.T) {
 	}
 }
 
-func TestOnlyArchives(t *testing.T) {
-	got := onlyArchives([]drive.File{{Name: "a.adx"}, {Name: "folder"}, {Name: "b.zip"}})
-	if len(got) != 2 {
-		t.Errorf("onlyArchives = %v, want 2 files", got)
-	}
-}
-
 func TestBrowse(t *testing.T) {
 	m := newTestModel(t)
 	addSong(t, m, "Song A", "&title=A\n")
-	m = choose(t, m, actionBrowse)
+	m = chooseTitle(t, m, "Browse / list")
 	expectScreen(t, m, screenBrowse)
 	expectText(t, m, "Song A")
 	expectScreen(t, press(t, m, "esc"), screenMenu)
@@ -252,14 +226,14 @@ func TestMenuFilterNarrowsItems(t *testing.T) {
 			m = next.(Model)
 		}
 	}
-	if got := len(m.menu.VisibleItems()); got == len(menuItems()) {
+	if got := len(m.menu.VisibleItems()); got == len(m.menu.Items()) {
 		t.Errorf("filter left all %d items visible", got)
 	}
 }
 
 func TestQuitWaitsForRunningWork(t *testing.T) {
 	m := newTestModel(t)
-	next, _ := m.startAction(actionValidate)
+	next, _ := m.startOperation(operationTitled(t, m, "Validate maidata"))
 	m = next.(Model)
 	ctrlC := tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
 

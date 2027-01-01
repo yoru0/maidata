@@ -2,6 +2,9 @@ package tui
 
 import (
 	"archive/zip"
+	"context"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,8 +13,18 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/yoru0/maidata/internal/catalog"
+	"github.com/yoru0/maidata/internal/chart"
+	"github.com/yoru0/maidata/internal/config"
 	"github.com/yoru0/maidata/internal/drive"
+	"github.com/yoru0/maidata/internal/ops"
 )
+
+func TestMain(m *testing.M) {
+	http.DefaultTransport = loopbackOnly{next: http.DefaultTransport}
+	os.Exit(m.Run())
+}
 
 func TestMenuContents(t *testing.T) {
 	want := [][2]string{
@@ -29,7 +42,8 @@ func TestMenuContents(t *testing.T) {
 		{"Browse / list", "view the songs in the library"},
 	}
 	var got [][2]string
-	for _, item := range menuItems() {
+	for _, listItem := range newTestModel(t).menu.Items() {
+		item := listItem.(menuItem)
 		got = append(got, [2]string{item.Title(), item.Description()})
 	}
 	if !slices.Equal(got, want) {
@@ -101,6 +115,93 @@ func TestConfirmedOperationsRun(t *testing.T) {
 			expectText(t, m, tt.want)
 		})
 	}
+}
+
+func TestConfirmedCleanRuns(t *testing.T) {
+	m := newTestModel(t)
+	dir := addSong(t, m, "high", "&title=A\n&artist=X\n&demo_seek=1\n&lv_4=13\n&lv_5=14\n")
+	low := addSong(t, m, "low", "&title=B\n&lv_4=13\n")
+	if err := os.WriteFile(filepath.Join(dir, "track.mp4"), []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	m = press(t, chooseTitle(t, m, "Clean maidata"), "enter", "y")
+	expectText(t, m, "Finished")
+	for _, want := range []string{
+		"filter songs: processed 2, changed 1, errors 0",
+		"delete mp4: processed 1, changed 1, errors 0",
+		"remove demo seek: processed 1, changed 1, errors 0",
+		"strip slots: processed 1, changed 1, errors 0",
+		"add constants: processed 1, changed 1, errors 0",
+	} {
+		expectText(t, m, want)
+	}
+
+	got, err := os.ReadFile(filepath.Join(dir, "maidata.txt"))
+	if want := "&title=A\n&artist=[14.2] X\n&lv_5=14\n"; err != nil || string(got) != want {
+		t.Errorf("chart = %q, %v, want %q", got, err, want)
+	}
+	if _, err := os.Stat(low); !os.IsNotExist(err) {
+		t.Error("the low song should be deleted")
+	}
+}
+
+func TestAddConstantsRuns(t *testing.T) {
+	m := newTestModel(t)
+	dir := addSong(t, m, "song", "&title=A\n&artist=X\n&lv_5=14\n")
+	m = chooseTitle(t, m, "Add constants")
+	expectScreen(t, m, screenRunning)
+	expectText(t, m, "Finished")
+	expectText(t, m, "add constants: processed 1, changed 1, errors 0")
+	got, err := os.ReadFile(filepath.Join(dir, "maidata.txt"))
+	if want := "&title=A\n&artist=[14.2] X\n&lv_5=14\n"; err != nil || string(got) != want {
+		t.Errorf("chart = %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestDeletingOperationWithoutWarningStillAsks(t *testing.T) {
+	ran := false
+	steps := func(catalog.Request) []ops.Step {
+		return []ops.Step{{Name: "wipe", Deletes: true, Run: func(context.Context, ops.ProgressFunc) (*ops.Report, error) {
+			ran = true
+			return &ops.Report{}, nil
+		}}}
+	}
+	expectAsks := func(t *testing.T, m Model) {
+		t.Helper()
+		expectScreen(t, m, screenConfirm)
+		expectWrappedText(t, m, "This deletes files or data in the charts folder. You cannot undo it here.")
+		expectScreen(t, press(t, m, "n"), screenMenu)
+		if ran {
+			t.Fatal("the step ran without confirmation")
+		}
+		expectText(t, press(t, m, "y"), "wipe: processed 0, changed 0, errors 0")
+		if !ran {
+			t.Error("the step should run after confirmation")
+		}
+	}
+
+	t.Run("from the menu", func(t *testing.T) {
+		ran = false
+		m := newModelWith(t, catalog.Operation{Title: "Wipe", Steps: steps})
+		expectAsks(t, chooseTitle(t, m, "Wipe"))
+	})
+	t.Run("after the pack picker", func(t *testing.T) {
+		ran = false
+		m := newModelWith(t, catalog.Operation{Title: "Wipe", Input: catalog.InputFolder, Steps: steps})
+		m.operation = operationTitled(t, m, "Wipe")
+		m.screen = screenLoading
+		m = send(t, m, loadedMsg{packs: []drive.File{{Name: "a.adx"}}})
+		expectScreen(t, m, screenPicker)
+		expectAsks(t, press(t, m, "space", "enter"))
+	})
+}
+
+func TestFilteredMenuStartsTheSelectedOperation(t *testing.T) {
+	m := newTestModel(t)
+	m.menu.SetFilterText("Validate")
+	m = press(t, m, "enter")
+	expectText(t, m, "validate: processed 0, changed 0, errors 0")
 }
 
 func TestOtherOperationsRunWithoutConfirmation(t *testing.T) {
@@ -183,16 +284,55 @@ func TestDownloadFlow(t *testing.T) {
 	}
 }
 
+type loopbackOnly struct {
+	next http.RoundTripper
+}
+
+func (l loopbackOnly) RoundTrip(request *http.Request) (*http.Response, error) {
+	if !net.ParseIP(request.URL.Hostname()).IsLoopback() {
+		return nil, fmt.Errorf("test tried to reach %s", request.URL.Host)
+	}
+	return l.next.RoundTrip(request)
+}
+
+type fakeSource map[string]float64
+
+func (f fakeSource) Constant(title string, _ chart.Level) (float64, bool) {
+	constant, ok := f[title]
+	return constant, ok
+}
+
+func fakeConstants(context.Context) (ops.ConstantSource, error) {
+	return fakeSource{"A": 14.2}, nil
+}
+
+func newModelWith(t *testing.T, operations ...catalog.Operation) Model {
+	t.Helper()
+	m := NewModel(&config.Config{ChartsDir: t.TempDir(), MinLevel: "14"}, operations)
+	return send(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+}
+
 func chooseTitle(t *testing.T, m Model, title string) Model {
 	t.Helper()
-	for i, item := range menuItems() {
-		if item.Title() == title {
+	for i, item := range m.menu.Items() {
+		if item.(menuItem).Title() == title {
 			m.menu.Select(i)
 			return press(t, m, "enter")
 		}
 	}
 	t.Fatalf("%q is not on the menu", title)
 	return m
+}
+
+func operationTitled(t *testing.T, m Model, title string) catalog.Operation {
+	t.Helper()
+	for _, item := range m.menu.Items() {
+		if operation := item.(menuItem).operation; operation.Title == title {
+			return operation
+		}
+	}
+	t.Fatalf("%q is not on the menu", title)
+	return catalog.Operation{}
 }
 
 func expectWrappedText(t *testing.T, m Model, want string) {

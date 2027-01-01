@@ -6,11 +6,11 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/yoru0/maidata/internal/catalog"
 	"github.com/yoru0/maidata/internal/chart"
 	"github.com/yoru0/maidata/internal/config"
 	"github.com/yoru0/maidata/internal/drive"
 	"github.com/yoru0/maidata/internal/library"
-	"github.com/yoru0/maidata/internal/ops"
 )
 
 type screen int
@@ -30,10 +30,13 @@ type Model struct {
 	cfg *config.Config
 
 	screen  screen
-	action  action
 	width   int
 	height  int
 	request int
+
+	operation catalog.Operation
+	pending   catalog.Request
+	warning   string
 
 	menu     list.Model
 	browse   list.Model
@@ -41,20 +44,18 @@ type Model struct {
 	picker   picker
 	run      runState
 	client   *drive.Client
-	minimum  chart.Level
 	err      error
 	quitting bool
 }
 
-func NewModel(cfg *config.Config) Model {
-	items := menuItems()
-	listItems := make([]list.Item, len(items))
-	for i, it := range items {
-		listItems[i] = it
+func NewModel(cfg *config.Config, operations []catalog.Operation) Model {
+	items := make([]list.Item, len(operations))
+	for i, operation := range operations {
+		items[i] = menuItem{operation: operation}
 	}
 	return Model{
 		cfg:    cfg,
-		menu:   newList("maidata - "+cfg.ChartsDir, listItems),
+		menu:   newList("maidata - "+cfg.ChartsDir, items),
 		browse: newList("charts", nil),
 	}
 }
@@ -160,7 +161,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case screenConfirm:
 		switch key {
 		case "y":
-			return m.startSteps(stepsFor(m.action, m.cfg.ChartsDir, m.minimum))
+			return m.startSteps()
 		case "n", "esc":
 			return m.backToMenu(), nil
 		}
@@ -171,8 +172,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.backToMenu(), nil
 		}
 		if confirmed {
-			extract := m.action == actionDownloadExtract
-			return m.startSteps(ops.Download(m.cfg.ChartsDir, m.client, m.picker.selected(), extract))
+			m.pending.Packs = m.picker.selected()
+			return m.confirmOrStart()
 		}
 	case screenRunning:
 		return m.handleRunKey(msg)
@@ -194,7 +195,7 @@ func (m Model) handleMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "enter":
 			if item, ok := m.menu.SelectedItem().(menuItem); ok {
-				return m.startAction(item.action)
+				return m.startOperation(item.operation)
 			}
 			return m, nil
 		case "q":
@@ -224,18 +225,20 @@ func (m Model) backToMenu() Model {
 	return m
 }
 
-func (m Model) startAction(a action) (tea.Model, tea.Cmd) {
-	m.action = a
-	switch {
-	case a == actionBrowse:
+func (m Model) startOperation(operation catalog.Operation) (tea.Model, tea.Cmd) {
+	m.operation = operation
+	m.pending = catalog.Request{ChartsDir: m.cfg.ChartsDir}
+	if operation.Browse {
 		m.screen = screenLoading
 		m.request++
 		return m, scanLibrary(m.request, m.cfg.ChartsDir)
-	case a.needsLevel():
+	}
+	switch operation.Input {
+	case catalog.InputLevel:
 		m.form = form{prompt: "Lowest level to keep, for example 14 or 13+", value: m.cfg.MinLevel}
 		m.screen = screenForm
 		return m, nil
-	case a.needsDrive():
+	case catalog.InputFolder:
 		client, err := drive.NewClient(m.cfg.DriveAPIKey, "")
 		if err != nil {
 			return m.showError(err), nil
@@ -249,12 +252,13 @@ func (m Model) startAction(a action) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) submitForm() (tea.Model, tea.Cmd) {
-	if m.action.needsDrive() {
+	if m.operation.Input == catalog.InputFolder {
 		folderID := drive.FolderID(m.form.value)
 		if folderID == "" {
 			m.form.problem = "Enter a folder link or ID."
 			return m, nil
 		}
+		m.pending.Client = m.client
 		m.screen = screenLoading
 		m.request++
 		return m, listPacks(m.request, m.client, folderID)
@@ -265,21 +269,22 @@ func (m Model) submitForm() (tea.Model, tea.Cmd) {
 		m.form.problem = "Enter a level from 1 to 15, with or without a plus."
 		return m, nil
 	}
-	m.minimum = minimum
+	m.pending.Minimum = minimum
 	return m.confirmOrStart()
 }
 
 func (m Model) confirmOrStart() (tea.Model, tea.Cmd) {
-	if m.action.deletes() {
+	if warning, needed := m.operation.Confirmation(m.pending); needed {
+		m.warning = warning
 		m.screen = screenConfirm
 		return m, nil
 	}
-	return m.startSteps(stepsFor(m.action, m.cfg.ChartsDir, m.minimum))
+	return m.startSteps()
 }
 
-func (m Model) startSteps(steps []ops.Step) (tea.Model, tea.Cmd) {
+func (m Model) startSteps() (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
-	m.run, cmd = startRun(steps, m.width, m.height)
+	m.run, cmd = startRun(m.operation.Steps(m.pending), m.width, m.height)
 	m.screen = screenRunning
 	return m, cmd
 }
@@ -291,7 +296,7 @@ func (m Model) showLoaded(msg loadedMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		return m.showError(msg.err), nil
 	}
-	if m.action == actionBrowse {
+	if m.operation.Browse {
 		return m.showSongs(msg.songs)
 	}
 	m.picker = newPicker(msg.packs, m.height)
@@ -328,17 +333,6 @@ func (m Model) updateActiveList(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) confirmView() string {
-	effect := ""
-	switch m.action {
-	case actionClean:
-		effect = fmt.Sprintf("This deletes songs, difficulty slots below %s, and all .mp4 files, then edits the remaining songs.", m.minimum)
-	case actionFilter:
-		effect = fmt.Sprintf("This deletes every song whose highest level is below %s.", m.minimum)
-	case actionStrip:
-		effect = fmt.Sprintf("This deletes every difficulty slot below %s.", m.minimum)
-	case actionDeleteMP4:
-		effect = "This deletes every .mp4 file."
-	}
-	body := lipgloss.NewStyle().Width(m.width).Render(effect + " You cannot undo it here.\n\nFolder: " + m.cfg.ChartsDir)
+	body := lipgloss.NewStyle().Width(m.width).Render(m.warning + "\n\nFolder: " + m.cfg.ChartsDir)
 	return titleStyle.Render("Are you sure?") + "\n\n" + body + "\n\n" + helpStyle.Render("y continue · n/esc back")
 }
