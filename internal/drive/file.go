@@ -17,11 +17,6 @@ type File struct {
 	Size     string `json:"size"`
 }
 
-type listedFile struct {
-	File
-	Parents []string `json:"parents"`
-}
-
 func (f File) ByteSize() int64 {
 	n, err := strconv.ParseInt(f.Size, 10, 64)
 	if err != nil {

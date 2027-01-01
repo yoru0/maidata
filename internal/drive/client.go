@@ -60,13 +60,9 @@ func (c *Client) ListFolder(ctx context.Context, folderID string) ([]File, error
 		return nil, fmt.Errorf("drive: %q is not a folder ID", folderID)
 	}
 
-	listed, err := c.search(ctx, inFolder(folderID))
+	files, err := c.search(ctx, folderID)
 	if err != nil {
 		return nil, fmt.Errorf("drive: list folder %s: %w", folderID, err)
-	}
-	files := make([]File, len(listed))
-	for i, file := range listed {
-		files[i] = file.File
 	}
 	return files, nil
 }
@@ -119,13 +115,13 @@ func (c *Client) getContent(ctx context.Context, file File) (*http.Response, err
 	return c.get(ctx, fmt.Sprintf("%s/files/%s?alt=media", c.baseURL, url.PathEscape(file.ID)))
 }
 
-func (c *Client) search(ctx context.Context, folders string) ([]listedFile, error) {
-	var files []listedFile
+func (c *Client) search(ctx context.Context, folderID string) ([]File, error) {
+	var files []File
 	pageToken := ""
 	for {
 		query := url.Values{
-			"q":        {fmt.Sprintf("(%s) and trashed = false", folders)},
-			"fields":   {"nextPageToken, files(id, name, mimeType, size, parents)"},
+			"q":        {fmt.Sprintf("'%s' in parents and trashed = false", folderID)},
+			"fields":   {"nextPageToken, files(id, name, mimeType, size)"},
 			"pageSize": {strconv.Itoa(listPageSize)},
 		}
 		if pageToken != "" {
@@ -133,8 +129,8 @@ func (c *Client) search(ctx context.Context, folders string) ([]listedFile, erro
 		}
 
 		var page struct {
-			NextPageToken string       `json:"nextPageToken"`
-			Files         []listedFile `json:"files"`
+			NextPageToken string `json:"nextPageToken"`
+			Files         []File `json:"files"`
 		}
 		if err := c.getJSON(ctx, c.baseURL+"/files?"+query.Encode(), &page); err != nil {
 			return nil, err

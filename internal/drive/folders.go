@@ -3,11 +3,10 @@ package drive
 import (
 	"context"
 	"fmt"
-	"slices"
-	"strings"
+	"sync"
 )
 
-const foldersPerSearch = 40
+const parallelSearches = 8
 
 func (c *Client) ListFolders(ctx context.Context, folderIDs []string) (map[string][]File, error) {
 	for _, id := range folderIDs {
@@ -16,28 +15,34 @@ func (c *Client) ListFolders(ctx context.Context, folderIDs []string) (map[strin
 		}
 	}
 
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	listings := make([][]File, len(folderIDs))
+	slots := make(chan struct{}, parallelSearches)
+	var group sync.WaitGroup
+	for i, id := range folderIDs {
+		slots <- struct{}{}
+		if ctx.Err() != nil {
+			break
+		}
+		group.Go(func() {
+			defer func() { <-slots }()
+			files, err := c.ListFolder(ctx, id)
+			if err != nil {
+				cancel(err)
+				return
+			}
+			listings[i] = files
+		})
+	}
+	group.Wait()
+	if err := context.Cause(ctx); err != nil {
+		return nil, err
+	}
+
 	folders := make(map[string][]File, len(folderIDs))
-	for group := range slices.Chunk(folderIDs, foldersPerSearch) {
-		conditions := make([]string, len(group))
-		for i, id := range group {
-			conditions[i] = inFolder(id)
-		}
-		files, err := c.search(ctx, strings.Join(conditions, " or "))
-		if err != nil {
-			return nil, fmt.Errorf("drive: list %d folders: %w", len(group), err)
-		}
-		for _, file := range files {
-			if len(file.Parents) == 0 {
-				return nil, fmt.Errorf("drive: no folder given for %s", file.Name)
-			}
-			for _, parent := range file.Parents {
-				folders[parent] = append(folders[parent], file.File)
-			}
-		}
+	for i, id := range folderIDs {
+		folders[id] = listings[i]
 	}
 	return folders, nil
-}
-
-func inFolder(folderID string) string {
-	return fmt.Sprintf("'%s' in parents", folderID)
 }
