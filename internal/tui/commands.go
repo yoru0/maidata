@@ -11,7 +11,7 @@ import (
 
 type loadedMsg struct {
 	request int
-	packs   []drive.File
+	files   []drive.File
 	songs   []library.Song
 	err     error
 }
@@ -19,7 +19,7 @@ type loadedMsg struct {
 func listPacks(request int, client *drive.Client, folderID string) tea.Cmd {
 	return func() tea.Msg {
 		packs, err := catalog.ListPacks(context.Background(), client, folderID)
-		return loadedMsg{request: request, packs: packs, err: err}
+		return loadedMsg{request: request, files: packs, err: err}
 	}
 }
 

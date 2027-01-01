@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -180,13 +181,13 @@ func TestLoadedPacks(t *testing.T) {
 	expectScreen(t, failed, screenError)
 	expectText(t, failed, "offline")
 
-	m = send(t, m, loadedMsg{request: 2, packs: []drive.File{{Name: "a.adx"}, {Name: "b.adx"}}})
+	m = send(t, m, loadedMsg{request: 2, files: []drive.File{{Name: "a.adx"}, {Name: "b.adx"}}})
 	expectScreen(t, m, screenPicker)
 	m = press(t, m, "enter")
 	expectScreen(t, m, screenPicker)
 	m = press(t, m, "down", "space")
-	if got := m.picker.selected(); len(got) != 1 || got[0].Name != "b.adx" {
-		t.Errorf("selected = %v, want b.adx", got)
+	if got := m.picker.selected(); !slices.Equal(got, []int{1}) {
+		t.Errorf("selected = %v, want only b.adx", got)
 	}
 	m = press(t, m, "a")
 	if got := m.picker.selected(); len(got) != 2 {
@@ -195,7 +196,7 @@ func TestLoadedPacks(t *testing.T) {
 }
 
 func TestPickerScrollsWithCursor(t *testing.T) {
-	p := newPicker(make([]drive.File, 30), 10)
+	p := newPackPicker(make([]drive.File, 30), 10)
 	for range 29 {
 		p, _, _ = p.handleKey("down")
 	}

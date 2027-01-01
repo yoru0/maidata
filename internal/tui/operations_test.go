@@ -175,7 +175,7 @@ func TestDeletingOperationWithoutWarningStillAsks(t *testing.T) {
 		m := newModelWith(t, catalog.Operation{Title: "Wipe", Input: catalog.InputFolder, Steps: steps})
 		m.operation = operationTitled(t, m, "Wipe")
 		m.screen = screenLoading
-		m = send(t, m, loadedMsg{packs: []drive.File{{Name: "a.adx"}}})
+		m = send(t, m, loadedMsg{files: []drive.File{{Name: "a.adx"}}})
 		expectScreen(t, m, screenPicker)
 		expectAsks(t, press(t, m, "space", "enter"))
 	})

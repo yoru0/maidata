@@ -41,6 +41,7 @@ type Model struct {
 	menu     list.Model
 	browse   list.Model
 	form     form
+	files    []drive.File
 	picker   picker
 	run      runState
 	client   *drive.Client
@@ -172,7 +173,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.backToMenu(), nil
 		}
 		if confirmed {
-			m.pending.Packs = m.picker.selected()
+			m.pending.Packs = m.pickedFiles()
 			return m.confirmOrStart()
 		}
 	case screenRunning:
@@ -251,6 +252,14 @@ func (m Model) startOperation(operation catalog.Operation) (tea.Model, tea.Cmd) 
 	return m.confirmOrStart()
 }
 
+func (m Model) pickedFiles() []drive.File {
+	var files []drive.File
+	for _, i := range m.picker.selected() {
+		files = append(files, m.files[i])
+	}
+	return files
+}
+
 func (m Model) submitForm() (tea.Model, tea.Cmd) {
 	if m.operation.Input == catalog.InputFolder {
 		folderID := drive.FolderID(m.form.value)
@@ -299,7 +308,8 @@ func (m Model) showLoaded(msg loadedMsg) (tea.Model, tea.Cmd) {
 	if m.operation.Browse {
 		return m.showSongs(msg.songs)
 	}
-	m.picker = newPicker(msg.packs, m.height)
+	m.files = msg.files
+	m.picker = newPackPicker(msg.files, m.height)
 	m.screen = screenPicker
 	return m, nil
 }

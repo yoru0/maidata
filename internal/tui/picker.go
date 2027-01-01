@@ -12,16 +12,32 @@ const (
 	pickerChromeLines = 4
 )
 
+type pickerItem struct {
+	label  string
+	detail string
+}
+
 type picker struct {
-	files   []drive.File
+	title   string
+	action  string
+	items   []pickerItem
+	minimum int
 	cursor  int
 	offset  int
 	rows    int
 	checked map[int]bool
 }
 
-func newPicker(files []drive.File, height int) picker {
-	return picker{files: files, checked: make(map[int]bool)}.resize(height)
+func newPackPicker(files []drive.File, height int) picker {
+	items := make([]pickerItem, len(files))
+	for i, file := range files {
+		items[i] = pickerItem{label: file.Name, detail: fmt.Sprintf("%d MB", file.ByteSize()/1_000_000)}
+	}
+	return newPicker("Pick packs to download", "download", items, 1, height)
+}
+
+func newPicker(title, action string, items []pickerItem, minimum, height int) picker {
+	return picker{title: title, action: action, items: items, minimum: minimum, checked: make(map[int]bool)}.resize(height)
 }
 
 func (p picker) handleKey(key string) (next picker, confirmed, canceled bool) {
@@ -29,16 +45,16 @@ func (p picker) handleKey(key string) (next picker, confirmed, canceled bool) {
 	case "up", "k":
 		p.cursor = max(p.cursor-1, 0)
 	case "down", "j":
-		p.cursor = min(p.cursor+1, len(p.files)-1)
+		p.cursor = min(p.cursor+1, len(p.items)-1)
 	case "space":
 		p.checked[p.cursor] = !p.checked[p.cursor]
 	case "a":
-		check := len(p.selected()) < len(p.files)
-		for i := range p.files {
+		check := len(p.selected()) < len(p.items)
+		for i := range p.items {
 			p.checked[i] = check
 		}
 	case "enter":
-		return p, len(p.selected()) > 0, false
+		return p, len(p.selected()) >= p.minimum, false
 	case "esc":
 		return p, false, true
 	}
@@ -59,20 +75,20 @@ func (p picker) scrollToCursor() picker {
 	return p
 }
 
-func (p picker) selected() []drive.File {
-	var files []drive.File
-	for i, file := range p.files {
+func (p picker) selected() []int {
+	var indexes []int
+	for i := range p.items {
 		if p.checked[i] {
-			files = append(files, file)
+			indexes = append(indexes, i)
 		}
 	}
-	return files
+	return indexes
 }
 
 func (p picker) view() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("Pick packs to download") + "\n\n")
-	for i := p.offset; i < min(p.offset+p.rows, len(p.files)); i++ {
+	b.WriteString(titleStyle.Render(p.title) + "\n\n")
+	for i := p.offset; i < min(p.offset+p.rows, len(p.items)); i++ {
 		cursor, box := "  ", "[ ]"
 		if i == p.cursor {
 			cursor = cursorStyle.Render("> ")
@@ -80,10 +96,9 @@ func (p picker) view() string {
 		if p.checked[i] {
 			box = successStyle.Render("[x]")
 		}
-		size := helpStyle.Render(fmt.Sprintf("%d MB", p.files[i].ByteSize()/1_000_000))
-		fmt.Fprintf(&b, "%s%s %s  %s\n", cursor, box, p.files[i].Name, size)
+		fmt.Fprintf(&b, "%s%s %s  %s\n", cursor, box, p.items[i].label, helpStyle.Render(p.items[i].detail))
 	}
 	b.WriteString("\n" + helpStyle.Render(fmt.Sprintf(
-		"%d/%d selected · space select · a all · enter download · esc back", len(p.selected()), len(p.files))))
+		"%d/%d selected · space select · a all · enter %s · esc back", len(p.selected()), len(p.items), p.action)))
 	return b.String()
 }
